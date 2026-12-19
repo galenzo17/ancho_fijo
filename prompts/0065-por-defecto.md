@@ -33,5 +33,8 @@ un valor. `:constante` no sirve porque en la respuesta traen otro.
    crudo: el relleno y el formato los sigue poniendo el campo.
 2. En un campo de control no se usa: si el registro no trae el total, sale
    calculado, y un default ahí parecería un total declarado que no cuadra.
-3. Los generadores no producen `nil` en un opcional con default: se
+3. Vive en `campo.reglas` y no suelto en `Campo`: con un campo más el struct
+   pasaba de 32 claves y la VM dejaba de representarlo como flatmap (lo
+   encontró `credo --strict`).
+4. Los generadores no producen `nil` en un opcional con default: se
    escribiría el default y el round-trip no valdría.

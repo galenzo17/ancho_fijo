@@ -305,10 +305,10 @@ defmodule AnchoFijo.Escritor do
   @spec con_defaults(Layout.t(), registro()) :: registro()
   def con_defaults(%Layout{campos: campos}, registro) do
     Enum.reduce(campos, registro, fn
-      %Campo{por_defecto: nil}, acumulado ->
+      %Campo{reglas: %Reglas{por_defecto: nil}}, acumulado ->
         acumulado
 
-      %Campo{nombre: nombre, por_defecto: por_defecto} = campo, acumulado ->
+      %Campo{nombre: nombre, reglas: %Reglas{por_defecto: por_defecto}} = campo, acumulado ->
         if is_nil(Map.get(acumulado, nombre)),
           do: Map.put(acumulado, nombre, Campo.canonico(campo, por_defecto)),
           else: acumulado

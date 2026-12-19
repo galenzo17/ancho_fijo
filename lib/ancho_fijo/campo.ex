@@ -209,7 +209,6 @@ defmodule AnchoFijo.Campo do
           largo: pos_integer(),
           tipo: tipo(),
           opcional: boolean(),
-          por_defecto: term(),
           trim: :ambos | :izquierda | :derecha | false,
           relleno: String.t(),
           encoding: :utf8 | :latin1 | :cp1252 | nil,
@@ -242,7 +241,6 @@ defmodule AnchoFijo.Campo do
             largo: nil,
             tipo: :texto,
             opcional: false,
-            por_defecto: nil,
             trim: :ambos,
             relleno: " ",
             encoding: nil,
@@ -342,7 +340,7 @@ defmodule AnchoFijo.Campo do
   # El default se valida escribiéndolo, con el campo ya válido: así pasa por
   # el tipo, el largo y las reglas sin repetir ninguna. Se mide en
   # caracteres porque el campo no conoce todavía la unidad del layout.
-  defp validar_por_defecto(%__MODULE__{por_defecto: nil}), do: []
+  defp validar_por_defecto(%__MODULE__{reglas: %Reglas{por_defecto: nil}}), do: []
 
   defp validar_por_defecto(%__MODULE__{tipo: tipo} = campo)
        when tipo in [:constante, :relleno, :grupo, :variante] do
@@ -356,7 +354,7 @@ defmodule AnchoFijo.Campo do
     ]
   end
 
-  defp validar_por_defecto(%__MODULE__{por_defecto: valor} = campo) do
+  defp validar_por_defecto(%__MODULE__{reglas: %Reglas{por_defecto: valor}} = campo) do
     case formatear(%{campo | posicion: campo.posicion || 1}, valor, %{unidad: :caracteres}) do
       {:ok, _texto, _advertencias} ->
         []
@@ -1093,7 +1091,7 @@ defmodule AnchoFijo.Campo do
   # El valor que se va a escribir: el del registro o, si no lo trae, el
   # default del campo.
   @spec o_por_defecto(t(), term()) :: term()
-  def o_por_defecto(%__MODULE__{por_defecto: por_defecto}, nil), do: por_defecto
+  def o_por_defecto(%__MODULE__{reglas: %Reglas{por_defecto: por_defecto}}, nil), do: por_defecto
   def o_por_defecto(%__MODULE__{}, valor), do: valor
 
   # Con `transliterar: true`, el valor que se mide, se rellena y pasa las
@@ -1761,7 +1759,6 @@ defmodule AnchoFijo.Campo do
     # lo cosmético, y los campos internos al final.
     @orden [
       :opcional,
-      :por_defecto,
       :formato,
       :pivote,
       :precision,
