@@ -226,7 +226,10 @@ if Code.ensure_loaded?(StreamData) do
     # catálogo de `en:` si lo tiene, el rango, y si no, el del tipo. Un
     # `patron:` o un `en:` con función no se pueden deducir: hay que
     # declarar `generador:`.
-    defp valor(%Campo{opcional: true} = campo, layout),
+    #
+    # Con `por_defecto:`, un nil se escribe como el default y no se lee como
+    # nil: se genera siempre un valor, para que el round-trip valga.
+    defp valor(%Campo{opcional: true, reglas: %{por_defecto: nil}} = campo, layout),
       do: one_of([constant(nil), con_reglas(campo, layout)])
 
     defp valor(%Campo{} = campo, layout), do: con_reglas(campo, layout)

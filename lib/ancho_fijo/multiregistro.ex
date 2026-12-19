@@ -1398,6 +1398,7 @@ defmodule AnchoFijo.Multiregistro do
       |> Enum.reduce({[], estado_inicial(multi), []}, fn {elemento, numero},
                                                          {tipados, estado, errores} ->
         with {:ok, tipo, mapa} <- tipar(multi, elemento, numero),
+             mapa = con_defaults(multi, tipo, mapa),
              {:ok, estado} <- avanzar(multi, tipo, definicion_de(multi, tipo), numero, estado) do
           {[{tipo, mapa, numero} | tipados], acumular(multi, tipo, mapa, numero, estado), errores}
         else
@@ -1410,6 +1411,18 @@ defmodule AnchoFijo.Multiregistro do
       [] -> escribir_lineas(multi, Enum.reverse(tipados), estado, opts)
       diagnosticos -> {:error, diagnosticos}
     end
+  end
+
+  # Los valores por defecto se ponen antes de acumular: lo que se suma tiene
+  # que ser lo que se escribe. Un campo de control no: si el registro no lo
+  # trae, sale calculado, y un default ahí parecería un total declarado.
+  defp con_defaults(%__MODULE__{} = multi, tipo, mapa) do
+    layout = definicion_de(multi, tipo).layout
+    de_control = for %{en: ^tipo, campo: campo} <- multi.controles, do: campo
+
+    layout
+    |> Map.update!(:campos, fn campos -> Enum.reject(campos, &(&1.nombre in de_control)) end)
+    |> Escritor.con_defaults(mapa)
   end
 
   defp definicion_de(%__MODULE__{} = multi, tipo), do: Keyword.fetch!(multi.registros, tipo)

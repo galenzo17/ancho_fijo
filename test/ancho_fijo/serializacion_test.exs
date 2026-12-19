@@ -46,7 +46,8 @@ defmodule AnchoFijo.SerializacionTest do
                   encoding: :utf8,
                   trim: :derecha,
                   reparar_doble_codificacion: true,
-                  transliterar: true
+                  transliterar: true,
+                  por_defecto: "X"
                 ],
                 [nombre: :fijo, largo: 5, trim: false, relleno: "*"]
               ]

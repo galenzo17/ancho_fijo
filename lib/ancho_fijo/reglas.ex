@@ -7,7 +7,9 @@ defmodule AnchoFijo.Reglas do
   `prohibido_si:`) se verifican sobre el registro entero, cuando ya están
   todos los campos. Cada falla es un diagnóstico de tipo `:regla`, con la
   línea, el campo y las posiciones de siempre, y redactado si el campo es
-  sensible. Las opciones se declaran en el campo (ver `AnchoFijo.Campo`); este
+  sensible. `:por_defecto` no es una regla que falle sino el valor que se
+  escribe cuando el registro no trae el campo; vive acá porque también es
+  del dominio y no del ancho. Las opciones se declaran en el campo (ver `AnchoFijo.Campo`); este
   struct es solo dónde quedan guardadas.
   """
 
@@ -18,13 +20,19 @@ defmodule AnchoFijo.Reglas do
   @compile {:no_warn_undefined, Decimal}
 
   # Las reglas viven juntas en `campo.reglas` y no sueltas en el struct del
-  # campo: cinco campos más lo pasaban de 32 claves, el tamaño desde el que
+  # campo: seis campos más lo pasaban de 32 claves, el tamaño desde el que
   # la VM deja de representar un mapa como flatmap. Este módulo no nombra el
   # struct `Campo` en patrones para que `Campo` pueda tener `%Reglas{}` de
   # default sin un ciclo de compilación.
-  defstruct en: nil, rango: nil, patron: nil, requerido_si: nil, prohibido_si: nil
+  defstruct por_defecto: nil,
+            en: nil,
+            rango: nil,
+            patron: nil,
+            requerido_si: nil,
+            prohibido_si: nil
 
   @type t :: %__MODULE__{
+          por_defecto: term(),
           en: [term()] | (term() -> boolean()) | nil,
           rango: {term(), term()} | nil,
           patron: Regex.t() | nil,
@@ -32,7 +40,7 @@ defmodule AnchoFijo.Reglas do
           prohibido_si: keyword() | map() | nil
         }
 
-  @claves [:en, :rango, :patron, :requerido_si, :prohibido_si]
+  @claves [:por_defecto, :en, :rango, :patron, :requerido_si, :prohibido_si]
 
   @doc false
   # Las opciones de `Campo.nuevo/1` que son reglas.

@@ -626,6 +626,12 @@ out: its current file is semicolon-delimited, not fixed width.
 | `:constante` (constant) | the literal declared in `:valor`, verified against the line | `:valor` (value, mandatory), `:relleno` |
 | `:relleno` (filler) | nothing: the field does not appear in the record | `:relleno` |
 
+Any data field also takes `:por_defecto` (default): the value `escribir/3`
+writes when the record does not bring the field. It is meant for counters that
+must be zeros or statuses the bank's response fills in; without it, a missing
+`opcional: true` field is written blank. It is validated with the layout, counts
+in the trailer sums and does not affect reading.
+
 An amount of `0000125000` with `precision: 2` reads as `{125000, 2}`: 125,000
 minimal units with scale 2, that is 1,250.00. There is never a float on the
 way. An amount that went through floating point stops reconciling with the
@@ -1288,6 +1294,7 @@ exactly as you type them; the English column is what they mean.
 | `posicion:` | position (1-based) |
 | `tipo:` | type |
 | `opcional:` | optional |
+| `por_defecto:` | default: the value written when the record lacks the field |
 | `trim:` | trim side: `:ambos` both, `:izquierda` left, `:derecha` right, `false` |
 | `relleno:` | padding character |
 | `relleno_final:` | trailing padding: `:estricto` strict, `:tolerar` tolerate |
