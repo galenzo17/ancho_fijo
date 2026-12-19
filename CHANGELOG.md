@@ -128,6 +128,11 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Agregado
 
+- `por_defecto:` en cualquier campo de dato: el valor que `escribir/3` pone
+  cuando el registro no trae el campo o trae `nil` (un contador en ceros, un
+  estado que llena la respuesta del banco). Se valida al construir el campo
+  (tipo, largo y reglas), lo ven las condiciones cruzadas, las variantes y
+  las sumas del trailer, y se serializa. Al leer no cambia nada (#136).
 - `transliterar: true` en un campo `:texto`: al escribir, el valor se lleva a
   ASCII (`"Ñandú"` sale `"Nandu"`, `"Straße"` sale `"Strasse"`) antes de las
   reglas, el largo y el relleno, para los formatos que rechazan tildes y

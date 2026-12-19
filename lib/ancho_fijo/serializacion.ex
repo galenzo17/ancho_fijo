@@ -345,6 +345,10 @@ defmodule AnchoFijo.Serializacion do
     end
   end
 
+  defp valor_campo("por_defecto", valor, tipo, _conocidas) do
+    with {:ok, valor} <- rango_desde_dato(valor, tipo), do: {:ok, {:por_defecto, valor}}
+  end
+
   defp valor_campo(clave, condicion, _tipo, _conocidas)
        when clave in ["requerido_si", "prohibido_si"] and is_map(condicion),
        do: {:ok, {String.to_atom(clave), condicion_desde_dato(condicion)}}
@@ -399,7 +403,7 @@ defmodule AnchoFijo.Serializacion do
 
   defp tipo_desde_dato(otro), do: otro
 
-  # Los extremos de un rango vuelven al tipo del campo: enteros, tuplas,
+  # Los extremos de un rango y el valor por defecto vuelven al tipo del campo: enteros, tuplas,
   # fechas y horas ISO, decimales como string. Lo que no se puede leer es un
   # `{:error, esperado, causa}`, nunca una excepción: el mapa lo escribió
   # alguien a mano.

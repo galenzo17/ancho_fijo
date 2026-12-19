@@ -356,6 +356,7 @@ defmodule AnchoFijo.Documentacion do
       campo.tipo == :relleno && "#{t(:relleno_de, idioma)} #{inspect(campo.relleno)}",
       campo.tipo == :rut && t(dv(campo.dv), idioma),
       campo.encoding && encoding(campo.encoding),
+      not is_nil(campo.por_defecto) && "#{t(:por_defecto, idioma)} #{inspect(campo.por_defecto)}",
       campo.transliterar && t(:transliterar, idioma),
       campo.tipo == :grupo && "#{campo.repetir} #{t(:repeticiones, idioma)}",
       campo.tipo == :variante && "#{t(:segun, idioma)} `#{campo.segun}`"
@@ -432,6 +433,7 @@ defmodule AnchoFijo.Documentacion do
     separador: {"separador", "separator"},
     punto: {"punto", "dot"},
     coma: {"coma", "comma"},
+    por_defecto: {"por defecto", "default"},
     transliterar: {"sin tildes (ASCII)", "no accents (ASCII)"},
     signo_final: {"signo al final", "trailing sign"},
     literal: {"literal", "literal"},

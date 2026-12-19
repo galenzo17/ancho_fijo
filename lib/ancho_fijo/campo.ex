@@ -30,6 +30,12 @@ defmodule AnchoFijo.Campo do
       propias de ese tipo quedan en `:opciones`.
     * `:opcional` — si es `true`, un campo en blanco (o en ceros, para fechas)
       se lee como `nil` en vez de producir un diagnóstico. Default `false`.
+    * `:por_defecto` — el valor que se escribe cuando el registro no trae el
+      campo o trae `nil`: `0` en un contador que el banco quiere en ceros,
+      `"0000000"` en un estado que llena la respuesta. Es un valor del tipo
+      del campo, no el texto, y se valida al construirlo (tipo, largo y
+      reglas). Al leer no cambia nada. Para un literal que no varía nunca
+      está `:constante`.
     * `:trim` — `:ambos` (default), `:izquierda`, `:derecha` o `false`. Solo
       aplica a `:texto`; los tipos numéricos y de fecha siempre recortan
       espacios porque el relleno no es parte del dato.
@@ -140,6 +146,7 @@ defmodule AnchoFijo.Campo do
     :largo,
     :tipo,
     :opcional,
+    :por_defecto,
     :trim,
     :relleno,
     :sensible,
@@ -202,6 +209,7 @@ defmodule AnchoFijo.Campo do
           largo: pos_integer(),
           tipo: tipo(),
           opcional: boolean(),
+          por_defecto: term(),
           trim: :ambos | :izquierda | :derecha | false,
           relleno: String.t(),
           encoding: :utf8 | :latin1 | :cp1252 | nil,
@@ -234,6 +242,7 @@ defmodule AnchoFijo.Campo do
             largo: nil,
             tipo: :texto,
             opcional: false,
+            por_defecto: nil,
             trim: :ambos,
             relleno: " ",
             encoding: nil,
@@ -316,8 +325,10 @@ defmodule AnchoFijo.Campo do
           |> precision_por_moneda()
 
         with {:ok, campo} <- construir_anidados(campo),
-             [] <- validar(campo, atributos) do
-          {:ok, compilar_formato(campo)}
+             [] <- validar(campo, atributos),
+             campo = compilar_formato(campo),
+             [] <- validar_por_defecto(campo) do
+          {:ok, campo}
         else
           {:error, diagnosticos} -> {:error, diagnosticos}
           diagnosticos when is_list(diagnosticos) -> {:error, diagnosticos}
@@ -325,6 +336,40 @@ defmodule AnchoFijo.Campo do
 
       {:error, esperado} ->
         {:error, validar_sin_tipo(campo) ++ [falla(campo.nombre, esperado, campo.tipo, nil)]}
+    end
+  end
+
+  # El default se valida escribiéndolo, con el campo ya válido: así pasa por
+  # el tipo, el largo y las reglas sin repetir ninguna. Se mide en
+  # caracteres porque el campo no conoce todavía la unidad del layout.
+  defp validar_por_defecto(%__MODULE__{por_defecto: nil}), do: []
+
+  defp validar_por_defecto(%__MODULE__{tipo: tipo} = campo)
+       when tipo in [:constante, :relleno, :grupo, :variante] do
+    [
+      falla(
+        campo.nombre,
+        ":por_defecto solo en campos de dato",
+        "un campo #{inspect(tipo)}",
+        "un literal o un relleno ya se escriben solos, y un grupo o una variante lo declaran en sus campos internos"
+      )
+    ]
+  end
+
+  defp validar_por_defecto(%__MODULE__{por_defecto: valor} = campo) do
+    case formatear(%{campo | posicion: campo.posicion || 1}, valor, %{unidad: :caracteres}) do
+      {:ok, _texto, _advertencias} ->
+        []
+
+      {:error, %Diagnostico{} = d} ->
+        [
+          falla(
+            campo.nombre,
+            "un :por_defecto que el campo pueda escribir: #{d.esperado}",
+            valor,
+            d.causa_probable
+          )
+        ]
     end
   end
 
@@ -1028,6 +1073,7 @@ defmodule AnchoFijo.Campo do
           {:ok, binary(), [Diagnostico.t()]} | {:error, Diagnostico.t()}
   def formatear(%__MODULE__{} = campo, valor, contexto \\ %{}) do
     contexto = contexto |> Map.new() |> con_encoding_del_campo(campo)
+    valor = o_por_defecto(campo, valor)
 
     resultado =
       with {:ok, escrito} <- transliterar(campo, valor, contexto),
@@ -1042,6 +1088,13 @@ defmodule AnchoFijo.Campo do
 
     sensibilizar_escritura(resultado, campo, valor)
   end
+
+  @doc false
+  # El valor que se va a escribir: el del registro o, si no lo trae, el
+  # default del campo.
+  @spec o_por_defecto(t(), term()) :: term()
+  def o_por_defecto(%__MODULE__{por_defecto: por_defecto}, nil), do: por_defecto
+  def o_por_defecto(%__MODULE__{}, valor), do: valor
 
   # Con `transliterar: true`, el valor que se mide, se rellena y pasa las
   # reglas es el ASCII: `"Straße"` ocupa siete posiciones, no seis.
@@ -1708,6 +1761,7 @@ defmodule AnchoFijo.Campo do
     # lo cosmético, y los campos internos al final.
     @orden [
       :opcional,
+      :por_defecto,
       :formato,
       :pivote,
       :precision,

@@ -607,6 +607,12 @@ archivo vigente es delimitado por punto y coma, no de ancho fijo.
 | `:constante` | el literal declarado en `:valor`, verificado contra la línea | `:valor` (obligatorio), `:relleno` |
 | `:relleno` | nada: el campo no aparece en el registro | `:relleno` |
 
+Cualquier campo de dato acepta además `:por_defecto`: el valor que
+`escribir/3` pone cuando el registro no lo trae. Sirve para los contadores en
+ceros o los estados que llena la respuesta del banco; sin él, un campo
+`opcional: true` ausente sale en blanco. Se valida con el layout, cuenta en
+las sumas del trailer y no afecta la lectura.
+
 Un monto de `0000125000` con `precision: 2` se lee como `{125000, 2}`: 125.000
 unidades mínimas con escala 2, es decir 1.250,00. Nunca hay un float en el
 camino. Un monto que pasó por punto flotante deja de cuadrar con la contabilidad
@@ -1245,6 +1251,7 @@ mismo.
 | `posicion:` | position (1-based) |
 | `tipo:` | type |
 | `opcional:` | optional |
+| `por_defecto:` | default: the value written when the record lacks the field |
 | `trim:` | trim side: `:ambos` both, `:izquierda` left, `:derecha` right, `false` |
 | `relleno:` | padding character |
 | `relleno_final:` | trailing padding: `:estricto` strict, `:tolerar` tolerate |

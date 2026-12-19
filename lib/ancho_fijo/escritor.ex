@@ -50,8 +50,9 @@ defmodule AnchoFijo.Escritor do
       peso. Con `:separador` explícito se escribe el punto o la coma.
     * `:fecha` según `:formato`; `:rut` en forma canónica, o solo el cuerpo
       con `dv: :ausente`.
-    * `nil` en un campo `opcional: true` se escribe como relleno en blanco;
-      sin `:opcional`, es un error.
+    * `nil` (o el campo ausente) se escribe como el `:por_defecto` del campo
+      si lo declara; si no, como relleno en blanco con `opcional: true`, y
+      sin `:opcional` es un error.
     * El encoding del layout se respeta: con `encoding: :latin1` o `:cp1252` el
       texto sale en ese encoding, y un carácter que no tiene es un error con el
       carácter y su posición. El ancho se mide en la `:unidad` del layout.
@@ -255,6 +256,7 @@ defmodule AnchoFijo.Escritor do
 
   def escribir_linea(%Layout{} = layout, registro, numero, truncar?) when is_map(registro) do
     contexto = layout |> Layout.contexto(numero) |> Map.put(:truncar, truncar?)
+    registro = con_defaults(layout, registro)
 
     {segmentos, cursor, advertencias, errores} =
       Enum.reduce(layout.campos, {[], 1, [], []}, fn campo,
@@ -294,6 +296,23 @@ defmodule AnchoFijo.Escritor do
          causa_probable: "cada registro a escribir es un mapa como los que devuelve parsear/3"
        )
      ]}
+  end
+
+  @doc false
+  # El registro con los valores por defecto puestos, para quien necesita
+  # mirarlo entero antes de escribirlo: las sumas del trailer y la variante
+  # que otro campo elige tienen que ver lo que va a quedar en la línea.
+  @spec con_defaults(Layout.t(), registro()) :: registro()
+  def con_defaults(%Layout{campos: campos}, registro) do
+    Enum.reduce(campos, registro, fn
+      %Campo{por_defecto: nil}, acumulado ->
+        acumulado
+
+      %Campo{nombre: nombre, por_defecto: por_defecto} = campo, acumulado ->
+        if is_nil(Map.get(acumulado, nombre)),
+          do: Map.put(acumulado, nombre, Campo.canonico(campo, por_defecto)),
+          else: acumulado
+    end)
   end
 
   # Las condiciones cruzadas miran los otros campos como `parsear/3` los
