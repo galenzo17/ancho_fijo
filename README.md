@@ -1328,6 +1328,9 @@ una serie nueva que rompe compatibilidad, la anterior recibe correcciones de
 seguridad durante los seis meses siguientes, si el arreglo es acotado.
 [SECURITY.md](SECURITY.md) tiene la tabla.
 
+**Hacia dónde va.** El orden de lo que viene, con sus issues, está en el
+[ROADMAP.md](https://github.com/galenzo17/ancho_fijo/blob/main/ROADMAP.md).
+
 **Cómo se publica.** Solo desde CI, al empujar un tag `vX.Y.Z`
 ([`release.yml`](.github/workflows/release.yml)): el workflow verifica que el
 tag coincida con `mix.exs` y el CHANGELOG, corre la suite y publica paquete y
