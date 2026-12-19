@@ -40,7 +40,8 @@ esperaba.
 
 | Versión | Soporte                                                          |
 | ------- | ---------------------------------------------------------------- |
-| 0.4.x   | Correcciones y seguridad                                         |
+| 0.5.x   | Correcciones y seguridad                                         |
+| 0.4.x   | Solo seguridad, hasta el 2027-06-18 (seis meses después de 0.5.0) |
 | 0.3.x   | Solo seguridad, hasta el 2027-04-23 (seis meses después de 0.4.0) |
 | < 0.3   | Sin soporte: actualice, el CHANGELOG dice qué cambia             |
 

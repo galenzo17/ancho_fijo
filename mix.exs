@@ -1,7 +1,7 @@
 defmodule AnchoFijo.MixProject do
   use Mix.Project
 
-  @version "0.4.0"
+  @version "0.5.0"
   @source_url "https://github.com/galenzo17/ancho_fijo"
 
   def project do
