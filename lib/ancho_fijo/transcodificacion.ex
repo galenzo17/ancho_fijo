@@ -195,6 +195,105 @@ defmodule AnchoFijo.Transcodificacion do
   defp caracter_en(texto, indice),
     do: texto |> String.to_charlist() |> Enum.at(indice) |> List.wrap() |> List.to_string()
 
+  # Lo que la descomposición canónica (NFD) no separa en letra y marca. Los
+  # signos tipográficos son los que Word y Excel ponen solos.
+  @sin_descomposicion %{
+    "ß" => "ss",
+    "ẞ" => "SS",
+    "æ" => "ae",
+    "Æ" => "AE",
+    "œ" => "oe",
+    "Œ" => "OE",
+    "ø" => "o",
+    "Ø" => "O",
+    "đ" => "d",
+    "Đ" => "D",
+    "ð" => "d",
+    "Ð" => "D",
+    "ł" => "l",
+    "Ł" => "L",
+    "þ" => "th",
+    "Þ" => "TH",
+    "ı" => "i",
+    "ª" => "a",
+    "º" => "o",
+    "°" => "o",
+    "‘" => "'",
+    "’" => "'",
+    "´" => "'",
+    "“" => "\"",
+    "”" => "\"",
+    "«" => "\"",
+    "»" => "\"",
+    "–" => "-",
+    "—" => "-",
+    "…" => "...",
+    "¿" => "?",
+    "¡" => "!",
+    "\u00A0" => " "
+  }
+
+  @doc """
+  Lleva un texto a ASCII: quita tildes y diéresis y reemplaza las letras y
+  los signos que tienen un equivalente usual (`ñ` por `n`, `ß` por `ss`,
+  las comillas tipográficas por las rectas).
+
+  Es lo que hace `transliterar: true` en un campo `:texto` al escribir. Un
+  carácter sin equivalente devuelve `{:error, %{posicion:, caracter:}}`, con
+  la posición en caracteres del texto original: un `?` en el nombre de un
+  beneficiario es un dato inventado.
+
+      iex> AnchoFijo.Transcodificacion.transliterar("Ñandú & Cía. “Güemes”")
+      {:ok, "Nandu & Cia. \\"Guemes\\""}
+      iex> AnchoFijo.Transcodificacion.transliterar("10 €")
+      {:error, %{posicion: 4, caracter: "€"}}
+  """
+  @spec transliterar(String.t()) ::
+          {:ok, String.t()} | {:error, %{posicion: pos_integer(), caracter: String.t()}}
+  def transliterar(texto) when is_binary(texto) do
+    if ascii?(texto), do: {:ok, texto}, else: transliterar_por_grafemas(texto)
+  end
+
+  defp transliterar_por_grafemas(texto) do
+    texto
+    |> String.graphemes()
+    |> Enum.with_index(1)
+    |> Enum.reduce_while([], fn {grafema, posicion}, acumulado ->
+      case grafema_ascii(grafema) do
+        {:ok, ascii} -> {:cont, [ascii | acumulado]}
+        :error -> {:halt, {:error, %{posicion: posicion, caracter: grafema}}}
+      end
+    end)
+    |> case do
+      {:error, detalle} -> {:error, detalle}
+      trozos -> {:ok, trozos |> Enum.reverse() |> IO.iodata_to_binary()}
+    end
+  end
+
+  # La marca combinante sola (U+0300 a U+036F) se descarta; la letra que
+  # queda es ASCII o está en la tabla (`"ǿ"` es `"ø"` más un acento).
+  defp grafema_ascii(grafema) do
+    base = grafema |> sin_marcas() |> List.to_string()
+
+    cond do
+      base != "" and ascii?(base) -> {:ok, base}
+      is_map_key(@sin_descomposicion, grafema) -> Map.fetch(@sin_descomposicion, grafema)
+      true -> Map.fetch(@sin_descomposicion, base)
+    end
+  end
+
+  # Un binario que no es UTF-8 no se descompone: queda como vino y no tiene
+  # equivalente.
+  defp sin_marcas(grafema) do
+    if String.valid?(grafema),
+      do:
+        grafema
+        |> String.normalize(:nfd)
+        |> String.to_charlist()
+        |> Enum.reject(&(&1 in 0x300..0x36F)),
+      else: []
+  end
+
   @doc """
   Encoding más probable de un binario.
 

@@ -928,6 +928,11 @@ text; `reparar_doble_codificacion: true` on the field applies the repair when
 reading. A field that starts in the middle of a multibyte character says so,
 instead of reporting some latin-1 byte.
 
+The other way round, for the bank that rejects the file because of an `Ñ`:
+`transliterar: true` (transliterate) on a `:texto` writes `"Ñandú"` as
+`"Nandu"`, measured and padded as ASCII. A character with no equivalent (`€`)
+is a diagnostic, not a `?`.
+
 ## Diagnostics for end users and for an API
 
 A diagnostic's message is for the integrator. A file-upload screen needs to
@@ -1287,6 +1292,7 @@ exactly as you type them; the English column is what they mean.
 | `relleno:` | padding character |
 | `relleno_final:` | trailing padding: `:estricto` strict, `:tolerar` tolerate |
 | `sensible:` | sensitive (redacted in diagnostics) |
+| `transliterar:` | transliterate to ASCII when writing |
 | `encoding:`, `unidad:` | encoding; unit: `:bytes` or `:caracteres` (characters) |
 | `precision:`, `moneda:`, `separador:`, `signo:` | precision, currency, decimal separator (`:implicito`, `:punto`, `:coma`), sign (`:inicial` leading, `:final` trailing) |
 | `como: :decimal`, `decimales_como: :decimal` | read and write `%Decimal{}` |

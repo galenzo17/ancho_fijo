@@ -128,6 +128,12 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Agregado
 
+- `transliterar: true` en un campo `:texto`: al escribir, el valor se lleva a
+  ASCII (`"Ñandú"` sale `"Nandu"`, `"Straße"` sale `"Strasse"`) antes de las
+  reglas, el largo y el relleno, para los formatos que rechazan tildes y
+  eñes. Un carácter sin equivalente es un diagnóstico `:encoding` con su
+  posición. Al leer no cambia nada. La función es
+  `AnchoFijo.Transcodificacion.transliterar/1` (#135).
 - `AnchoFijo.Formatos.cuaderno43/1` y `AnchoFijo.Formatos.Cuaderno43`: el
   Cuaderno 43 de la AEB (extracto bancario normalizado de España, versión
   2012), con un layout por tipo de registro (11, 22, 23, 24, 33, 88) con los

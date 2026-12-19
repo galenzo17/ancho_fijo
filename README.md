@@ -597,7 +597,7 @@ archivo vigente es delimitado por punto y coma, no de ancho fijo.
 
 | tipo | valor devuelto | opciones |
 | --- | --- | --- |
-| `:texto` | `String.t()` en UTF-8 | `:trim`, `:relleno`, `:opcional` |
+| `:texto` | `String.t()` en UTF-8 | `:trim`, `:relleno`, `:opcional`, `:transliterar` |
 | `:entero` | `integer()` | `:opcional`, `:signo` |
 | `:decimal` | `{unidades, precision}`; con `:moneda`, un `AnchoFijo.Monto` | `:precision` (obligatoria sin `:moneda`), `:moneda`, `:separador`, `:signo` |
 | `:fecha` | `Date.t()` | `:formato` (obligatorio), `:pivote`, `:opcional` |
@@ -907,6 +907,11 @@ codificación, hay una advertencia `:doble_codificacion` con el texto
 reparado; `reparar_doble_codificacion: true` en el campo aplica la
 reparación al leer. Un campo que empieza en medio de un carácter multibyte
 lo dice así, en vez de reportar un byte latin-1 cualquiera.
+
+Al revés, para el banco que rechaza el archivo por una `Ñ`:
+`transliterar: true` en un `:texto` escribe `"Ñandú"` como `"Nandu"`, ya
+medido y rellenado en ASCII. Un carácter sin equivalente (`€`) es un
+diagnóstico, no un `?`.
 
 ## Diagnósticos para el usuario final y para una API
 
@@ -1244,6 +1249,7 @@ mismo.
 | `relleno:` | padding character |
 | `relleno_final:` | trailing padding: `:estricto` strict, `:tolerar` tolerate |
 | `sensible:` | sensitive (redacted in diagnostics) |
+| `transliterar:` | transliterate to ASCII when writing |
 | `encoding:`, `unidad:` | encoding; unit: `:bytes` or `:caracteres` (characters) |
 | `precision:`, `moneda:`, `separador:`, `signo:` | precision, currency, decimal separator (`:implicito`, `:punto`, `:coma`), sign (`:inicial` leading, `:final` trailing) |
 | `como: :decimal`, `decimales_como: :decimal` | read and write `%Decimal{}` |
