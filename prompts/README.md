@@ -212,3 +212,4 @@ Las que la convención tuvo que zanjar y no eran obvias:
 | [0063](0063-avisos-yaml-elixir-decimal.md) | Issue #133: `mix hex.audit` en rojo por `yaml_elixir` y `decimal` | Las dos suben en un mismo PR, porque cada aviso bloqueaba el arreglo del otro; el rango de `:decimal` no cambia |
 | [0064](0064-transliterar.md) | Issue #135: los bancos que solo aceptan ASCII obligaban a normalizar antes de `escribir/3` | `transliterar: true` en `:texto`, antes de reglas, largo y relleno; un carácter sin equivalente es un diagnóstico |
 | [0065](0065-por-defecto.md) | Issue #136: un campo ausente solo podía salir en blanco, aunque el banco exija ceros | `por_defecto:` con un valor del tipo del campo, validado con el layout y contado en las sumas del trailer |
+| [0066](0066-roadmap.md) | Analizar el repo, buscar información actualizada y armar un roadmap | `ROADMAP.md` de la 0.6 a la 1.0, sin fechas, con criterio de término por versión y lo que no se va a hacer |

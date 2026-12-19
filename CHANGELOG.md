@@ -106,6 +106,9 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Infraestructura
 
+- `ROADMAP.md`: qué viene en cada versión, con su criterio de término y lo
+  que queda fuera a propósito. Enlazado desde el README; no viaja en el
+  paquete.
 - `mix.lock` sube `yaml_elixir` a 2.13.1 (CVE-2026-140436, solo dev, vía
   `mix_audit`) y `decimal` a 3.2.1 (CVE-2026-137152). El rango de la
   dependencia opcional `:decimal` no cambia; quien la usa debería subir a
