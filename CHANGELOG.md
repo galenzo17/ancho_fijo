@@ -2,7 +2,7 @@
 
 Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
-## [0.5.0] — 2026-12-18
+## [0.5.0] — 2026-12-19
 
 ### Cambiado — rompe compatibilidad
 
