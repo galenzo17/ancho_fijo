@@ -35,6 +35,7 @@
         "dv": { "enum": ["validar", "no_validar", "ausente"] },
         "valor": { "type": "string", "description": "el literal de un campo constante" },
         "reparar_doble_codificacion": { "type": "boolean" },
+        "transliterar": { "type": "boolean", "description": "en un texto, llevarlo a ASCII al escribir" },
         "campos": { "type": "array", "items": { "$ref": "#/definitions/campo" }, "minItems": 1, "description": "los campos internos de un grupo" },
         "repetir": { "type": "integer", "minimum": 1, "description": "cuántas veces se repite un grupo" },
         "segun": { "type": "string", "description": "el campo que elige la variante" },

@@ -43,6 +43,11 @@ defmodule AnchoFijo.Campo do
       doble codificación (`operaciÃ³n`) se lee reparado (`operación`), con
       una advertencia `:doble_codificacion`. Default `false`: se lee como
       viene y la advertencia trae el texto reparado como sugerencia.
+    * `:transliterar` — en `:texto`: si es `true`, al escribir el valor se
+      lleva a ASCII (`"Ñandú"` sale `"Nandu"`) antes de las reglas, el largo
+      y el relleno, para los formatos que rechazan tildes y eñes. Un carácter
+      sin equivalente es un diagnóstico `:encoding`. Default `false`; al leer
+      no cambia nada. Ver `AnchoFijo.Transcodificacion.transliterar/1`.
     * `:precision` — obligatorio en `:decimal`. Cantidad de decimales que el
       formato declara.
     * `:separador` — en `:decimal`: `:implicito` (default), `:punto` o `:coma`.
@@ -150,6 +155,7 @@ defmodule AnchoFijo.Campo do
   ]
   @de_tipos_internos [
     reparar_doble_codificacion: false,
+    transliterar: false,
     precision: nil,
     separador: :implicito,
     moneda: nil,
@@ -204,6 +210,7 @@ defmodule AnchoFijo.Campo do
           reglas: Reglas.t(),
           generador: term(),
           reparar_doble_codificacion: boolean(),
+          transliterar: boolean(),
           precision: non_neg_integer() | nil,
           separador: :implicito | :punto | :coma,
           moneda: Monto.moneda() | nil,
@@ -235,6 +242,7 @@ defmodule AnchoFijo.Campo do
             reglas: %Reglas{},
             generador: nil,
             reparar_doble_codificacion: false,
+            transliterar: false,
             precision: nil,
             separador: :implicito,
             moneda: nil,
@@ -1022,8 +1030,9 @@ defmodule AnchoFijo.Campo do
     contexto = contexto |> Map.new() |> con_encoding_del_campo(campo)
 
     resultado =
-      with [] <- reglas_del_valor(campo, valor, contexto),
-           {:ok, texto, advertencias} <- representar(campo, valor, contexto),
+      with {:ok, escrito} <- transliterar(campo, valor, contexto),
+           [] <- reglas_del_valor(campo, escrito, contexto),
+           {:ok, texto, advertencias} <- representar(campo, escrito, contexto),
            {:ok, codificado} <- codificar(campo, texto, contexto) do
         {:ok, codificado, advertencias}
       else
@@ -1033,6 +1042,29 @@ defmodule AnchoFijo.Campo do
 
     sensibilizar_escritura(resultado, campo, valor)
   end
+
+  # Con `transliterar: true`, el valor que se mide, se rellena y pasa las
+  # reglas es el ASCII: `"Straße"` ocupa siete posiciones, no seis.
+  defp transliterar(%__MODULE__{transliterar: true} = campo, valor, contexto)
+       when is_binary(valor) do
+    case Transcodificacion.transliterar(valor) do
+      {:ok, ascii} ->
+        {:ok, ascii}
+
+      {:error, %{posicion: posicion, caracter: caracter}} ->
+        {:error,
+         diagnostico(campo, contexto,
+           tipo: :encoding,
+           esperado: "un texto que se pueda llevar a ASCII (transliterar: true)",
+           recibido: "#{inspect(caracter)} en el carácter #{posicion} del valor",
+           causa_probable:
+             "el carácter no tiene equivalente en ASCII; reemplácelo antes de escribir",
+           contenido: inspect(valor)
+         )}
+    end
+  end
+
+  defp transliterar(_campo, valor, _contexto), do: {:ok, valor}
 
   # El valor canónico solo se calcula si hay reglas que lo miren: para un
   # `:decimal` es llevar el valor a unidades y volver, y la mayoría de los
@@ -1068,6 +1100,14 @@ defmodule AnchoFijo.Campo do
       )
       when is_integer(unidades),
       do: Tipo.Decimal.valor(unidades, campo)
+
+  def canonico(%__MODULE__{modulo: Tipo.Texto, transliterar: true} = campo, valor)
+      when is_binary(valor) do
+    case Transcodificacion.transliterar(valor) do
+      {:ok, ascii} -> limpiar(ascii, campo)
+      {:error, _detalle} -> limpiar(valor, campo)
+    end
+  end
 
   def canonico(%__MODULE__{modulo: Tipo.Texto} = campo, valor) when is_binary(valor),
     do: limpiar(valor, campo)
@@ -1682,6 +1722,7 @@ defmodule AnchoFijo.Campo do
       :encoding,
       :sensible,
       :reparar_doble_codificacion,
+      :transliterar,
       :generador,
       :descripcion,
       :ejemplo,
