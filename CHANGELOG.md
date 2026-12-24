@@ -2,6 +2,19 @@
 
 Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
+## [No publicado]
+
+### Agregado
+
+- `terminador: :ninguno` en `parsear/3` y `stream/3` (con `Layout` y con
+  `Multiregistro` cuyos tipos miden lo mismo): lee registros de largo fijo
+  uno tras otro, sin terminador (`RECFM=F`), cortando cada `largo` bytes,
+  también sobre una ruta y en bloques. Un `\r` o un `\n` dentro de un
+  registro es un dato; un resto final corto es un diagnóstico de largo.
+  Lo que `escribir/3` escribe con `terminador: :ninguno` ahora se puede
+  leer. `detectar/2` con `layout:` lo sugiere cuando el archivo es una sola
+  línea que mide un múltiplo del layout (#137).
+
 ## [0.5.0] — 2026-12-19
 
 ### Cambiado — rompe compatibilidad

@@ -85,9 +85,38 @@ defmodule AnchoFijo.Parser do
       elemento (sobre una ruta, la del `0x1A` sin número de línea: se mira
       el último byte del archivo, no se cuenta). `huella/2` no cambia: el
       BOM y la marca son bytes del archivo.
+    * `:terminador` — `:auto` (default: cada línea termina en CRLF, LF o
+      CR) o `:ninguno`: los registros vienen uno tras otro sin nada entre
+      ellos, como el `RECFM=F` de un mainframe o lo que escribe
+      `escribir/3` con `terminador: :ninguno`. Se corta cada `largo` bytes
+      del layout, también sobre una ruta y en `stream/3`, y un `\\r` o un
+      `\\n` dentro de un registro es un dato. Un resto final más corto es un
+      diagnóstico de largo; un resto que es solo un salto de línea se
+      descarta con `omitir_vacias`. Necesita que el registro mida siempre
+      lo mismo en bytes: `unidad: :bytes`, o `:caracteres` con un encoding
+      de un byte por carácter (`:latin1`, `:cp1252`). Ver "Registros sin
+      terminador" más abajo.
 
   Una opción que no existe o un valor de otro tipo es un `ArgumentError`:
   es un error del programa, no del archivo, y no se reporta como diagnóstico.
+
+  ## Registros sin terminador
+
+  Con `terminador: :ninguno`, cada registro son `largo` bytes contados desde
+  el anterior. La línea del diagnóstico es el número de registro, y con
+  `traza: true` el offset es el byte donde empieza:
+
+      iex> layout = AnchoFijo.Layout.nuevo!(campos: [[nombre: :sigla, largo: 3], [nombre: :saldo, largo: 6, tipo: :entero]])
+      iex> AnchoFijo.Parser.parsear(layout, "CLP001234USD000567", terminador: :ninguno)
+      {:ok, [%{sigla: "CLP", saldo: 1234}, %{sigla: "USD", saldo: 567}], []}
+
+      iex> layout = AnchoFijo.Layout.nuevo!(campos: [[nombre: :sigla, largo: 3], [nombre: :saldo, largo: 6, tipo: :entero]])
+      iex> {:error, [diagnostico]} = AnchoFijo.Parser.parsear(layout, "CLP001234USD00", terminador: :ninguno)
+      iex> AnchoFijo.Diagnostico.mensaje(diagnostico)
+      "línea 2: se esperaban 9 bytes, llegaron 5; posible campo faltante o archivo delimitado"
+
+  `detectar/2` con `layout:` sugiere esta opción cuando el archivo es una
+  sola línea que mide un múltiplo del largo del layout.
   """
 
   alias AnchoFijo.Anidados
@@ -146,8 +175,9 @@ defmodule AnchoFijo.Parser do
 
   defp preparar_parseo(layout, entrada, opts) do
     with {:ok, layout} <- Layout.coercer(layout),
+         largo_fijo = largo_fijo(layout, opts),
          {:ok, contenido} <- Entrada.leer(entrada, opts) do
-      {numeradas, iniciales} = preparar_numeradas(contenido, opts)
+      {numeradas, iniciales} = preparar_numeradas(contenido, opts, largo_fijo)
       {:ok, layout, numeradas, iniciales}
     end
   end
@@ -156,12 +186,15 @@ defmodule AnchoFijo.Parser do
   # advertencias de las marcas del archivo que no son registros: el BOM que
   # se saltó con `bom: :ignorar` y el 0x1A final que `omitir_vacias` omite.
   # Público (sin doc) porque `AnchoFijo.Multiregistro` parte igual.
+  # `largo_fijo` es el de `largo_fijo/2`: `nil`, o cada cuántos bytes se
+  # corta un archivo sin terminadores.
   @doc false
-  @spec preparar_numeradas(binary(), keyword()) :: {Enumerable.t(), [Diagnostico.t()]}
-  def preparar_numeradas(contenido, opts) do
+  @spec preparar_numeradas(binary(), keyword(), pos_integer() | nil) ::
+          {Enumerable.t(), [Diagnostico.t()]}
+  def preparar_numeradas(contenido, opts, largo_fijo \\ nil) do
     numeradas =
       contenido
-      |> numerar(Keyword.get(opts, :traza, false))
+      |> numerar(Keyword.get(opts, :traza, false), largo_fijo)
       |> seleccionar(opts)
       |> sin_bom(opts)
 
@@ -334,12 +367,18 @@ defmodule AnchoFijo.Parser do
   # Es público (sin doc) porque `AnchoFijo.Multiregistro` numera igual: la
   # traza y el offset de una línea no dependen de cuántos layouts haya.
   @doc false
-  @spec numerar(binary(), boolean()) :: Enumerable.t()
-  def numerar(contenido, false) do
+  @spec numerar(binary(), boolean(), pos_integer() | nil) :: Enumerable.t()
+  def numerar(contenido, traza?, largo_fijo \\ nil)
+
+  def numerar(contenido, traza?, largo_fijo) when is_integer(largo_fijo) do
+    [contenido] |> Entrada.cortar_registros(largo_fijo) |> numerar_stream(traza?, largo_fijo)
+  end
+
+  def numerar(contenido, false, nil) do
     contenido |> Entrada.dividir_lazy() |> Stream.with_index(1)
   end
 
-  def numerar(contenido, true) do
+  def numerar(contenido, true, nil) do
     contenido
     |> Entrada.dividir_lazy_con_offset()
     |> Stream.with_index(1)
@@ -450,12 +489,13 @@ defmodule AnchoFijo.Parser do
   def stream(layout, entrada, opts \\ []) do
     opts = Opciones.validar!(opts, opciones_de_stream(), "AnchoFijo.stream/3")
     layout = coercer!(layout)
+    largo_fijo = largo_fijo(layout, opts)
 
     resultados =
-      case fuente(entrada, opts) do
+      case fuente(entrada, opts, largo_fijo) do
         {:ok, lineas} ->
           lineas
-          |> encadenar(layout, opts)
+          |> encadenar(layout, opts, largo_fijo)
           |> con_iniciales_en_stream(advertencias_de_marcas_de_entrada(entrada, opts))
 
         {:error, diagnosticos} ->
@@ -467,13 +507,69 @@ defmodule AnchoFijo.Parser do
   end
 
   # Con traza, las líneas tienen que llegar con sus bytes exactos para que el
-  # offset cuadre; sin traza, el camino de siempre.
+  # offset cuadre; sin traza, el camino de siempre. Sin terminadores, los
+  # bloques crudos cortados cada `largo_fijo` bytes, con traza o sin ella.
   @doc false
-  @spec fuente(term(), keyword()) :: {:ok, Enumerable.t()} | {:error, [Diagnostico.t()]}
-  def fuente(entrada, opts) do
+  @spec fuente(term(), keyword(), pos_integer() | nil) ::
+          {:ok, Enumerable.t()} | {:error, [Diagnostico.t()]}
+  def fuente(entrada, opts, largo_fijo \\ nil)
+
+  def fuente(entrada, opts, largo_fijo) when is_integer(largo_fijo) do
+    with {:ok, bloques} <- Entrada.bloques(entrada, opts),
+         do: {:ok, Entrada.cortar_registros(bloques, largo_fijo)}
+  end
+
+  def fuente(entrada, opts, nil) do
     if Keyword.get(opts, :traza, false),
       do: Entrada.lineas_con_terminador(entrada, opts),
       else: Entrada.lineas(entrada, opts)
+  end
+
+  # Cada cuántos bytes se corta un archivo con `terminador: :ninguno`, o
+  # `nil` si el archivo tiene terminadores. El registro tiene que medir
+  # siempre lo mismo en bytes; si no, cortar por bytes es adivinar, y eso es
+  # un error del programa (la combinación de opción y layout), no del
+  # archivo. Un `Multiregistro` sirve si todos sus tipos miden lo mismo:
+  # sin terminador, el largo es lo único que dice dónde empieza el
+  # siguiente. Público (sin doc) para `AnchoFijo.Multiregistro`.
+  @doc false
+  @spec largo_fijo(Layout.t() | struct(), keyword()) :: pos_integer() | nil
+  def largo_fijo(definicion, opts) do
+    if Keyword.get(opts, :terminador, :auto) == :ninguno,
+      do: largo_en_bytes!(definicion),
+      else: nil
+  end
+
+  defp largo_en_bytes!(%Layout{unidad: :bytes, largo: largo}), do: largo
+
+  defp largo_en_bytes!(%Layout{unidad: :caracteres, encoding: encoding, largo: largo})
+       when encoding in [:latin1, :cp1252],
+       do: largo
+
+  defp largo_en_bytes!(%Layout{}) do
+    raise ArgumentError,
+          "terminador: :ninguno corta cada registro por su largo en bytes, y un layout con " <>
+            "unidad: :caracteres y encoding: :utf8 no tiene un largo fijo en bytes; declare " <>
+            "unidad: :bytes, o el encoding de un byte por carácter que use el archivo"
+  end
+
+  defp largo_en_bytes!(%{registros: registros}) do
+    largos =
+      Enum.map(registros, fn {tipo, definicion} -> {tipo, largo_en_bytes!(definicion.layout)} end)
+
+    case Enum.uniq_by(largos, &elem(&1, 1)) do
+      [{_tipo, largo}] ->
+        largo
+
+      _distintos ->
+        detalle =
+          Enum.map_join(largos, ", ", fn {tipo, largo} -> "#{inspect(tipo)} mide #{largo}" end)
+
+        raise ArgumentError,
+              "terminador: :ninguno necesita que todos los tipos de registro midan lo mismo, " <>
+                "porque sin terminador el largo es lo único que dice dónde empieza el " <>
+                "siguiente; #{detalle}"
+    end
   end
 
   # La traza en un stream sale sin estado global: el offset viaja en el
@@ -481,11 +577,23 @@ defmodule AnchoFijo.Parser do
   # vienen con sus bytes exactos; para un enumerable del llamador se supone
   # que cada elemento trae su terminador tal cual estaba en el archivo, y la
   # doc avisa que `File.stream!/1` no cumple eso con CRLF.
+  #
+  # Sin terminadores, cada elemento es un registro entero y sin nada que
+  # sacarle: el largo de la traza es el del elemento, y el offset avanza eso.
   @doc false
-  @spec numerar_stream(Enumerable.t(), boolean()) :: Enumerable.t()
-  def numerar_stream(lineas, false), do: Stream.with_index(lineas, 1)
+  @spec numerar_stream(Enumerable.t(), boolean(), pos_integer() | nil) :: Enumerable.t()
+  def numerar_stream(lineas, traza?, largo_fijo \\ nil)
 
-  def numerar_stream(lineas, true) do
+  def numerar_stream(lineas, false, _largo_fijo), do: Stream.with_index(lineas, 1)
+
+  def numerar_stream(lineas, true, largo_fijo) when is_integer(largo_fijo) do
+    Stream.transform(lineas, {1, 0}, fn cruda, {numero, offset} ->
+      largo = if is_binary(cruda), do: byte_size(cruda), else: 0
+      {[{cruda, Traza.nueva(numero, offset, largo)}], {numero + 1, offset + largo}}
+    end)
+  end
+
+  def numerar_stream(lineas, true, nil) do
     Stream.transform(lineas, {1, 0}, fn cruda, {numero, offset} ->
       largo = if is_binary(cruda), do: byte_size(Entrada.sin_terminador(cruda)), else: 0
       avance = if is_binary(cruda), do: byte_size(cruda), else: 0
@@ -535,7 +643,8 @@ defmodule AnchoFijo.Parser do
       {:omitir_vacias, &is_boolean/1, "true o false"},
       {:desde, &(&1 in [:auto, :archivo, :contenido]), ":auto, :archivo o :contenido"},
       {:traza, &is_boolean/1, "true o false"},
-      {:bom, &(&1 in [:rechazar, :ignorar]), ":rechazar o :ignorar"}
+      {:bom, &(&1 in [:rechazar, :ignorar]), ":rechazar o :ignorar"},
+      {:terminador, &(&1 in [:auto, :ninguno]), ":auto o :ninguno"}
     ]
   end
 
@@ -546,11 +655,11 @@ defmodule AnchoFijo.Parser do
     end
   end
 
-  defp encadenar(lineas, layout, opts) do
+  defp encadenar(lineas, layout, opts, largo_fijo) do
     lineas
-    |> numerar_stream(Keyword.get(opts, :traza, false))
+    |> numerar_stream(Keyword.get(opts, :traza, false), largo_fijo)
     |> Stream.drop(Keyword.get(opts, :saltar, 0))
-    |> Stream.map(fn {linea, marca} -> {sin_terminador(linea), marca} end)
+    |> sin_terminadores(largo_fijo)
     |> descartar_vacias(Keyword.get(opts, :omitir_vacias, true))
     |> sin_bom(opts)
     |> Stream.map(fn
@@ -562,6 +671,15 @@ defmodule AnchoFijo.Parser do
   # Un `File.Stream` entrega binarios; un enumerable armado por el llamador
   # puede entregar cualquier cosa, y eso se reporta en su posición en vez de
   # reventar en `String.trim_trailing/2`.
+  # Sin terminadores no hay nada que sacar: un `\n` al final de un registro
+  # es su último byte. Público (sin doc) para `Multiregistro.stream/3`.
+  @doc false
+  @spec sin_terminadores(Enumerable.t(), pos_integer() | nil) :: Enumerable.t()
+  def sin_terminadores(numeradas, nil),
+    do: Stream.map(numeradas, fn {linea, marca} -> {sin_terminador(linea), marca} end)
+
+  def sin_terminadores(numeradas, _largo_fijo), do: numeradas
+
   defp sin_terminador(linea) when is_binary(linea), do: Entrada.sin_terminador(linea)
   defp sin_terminador(otro), do: otro
 

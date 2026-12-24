@@ -277,6 +277,20 @@ every diagnostic of a 2 GB file to return them at the end would defeat the
 point of being lazy. Warnings travel attached to their record for the same
 reason: there is nowhere to collect them.
 
+### Records without a line terminator
+
+A mainframe `RECFM=F` file (or what `escribir/3` produces with
+`terminador: :ninguno`) has its records back to back. `terminador: :ninguno`
+cuts every `largo` bytes of the layout, in `parsear/3` and in `stream/3`:
+
+```elixir
+AnchoFijo.parsear(layout, "CLP001234USD000567", terminador: :ninguno)
+```
+
+A `\r` or `\n` inside a record is data. It needs a fixed length in bytes
+(`unidad: :bytes`, or `:caracteres` with `:latin1` or `:cp1252`); in a
+`Multiregistro`, every type must have the same length.
+
 ### Writing with the same layout
 
 To send the payroll to the bank you have to generate it in the annex's format,

@@ -707,11 +707,13 @@ defmodule AnchoFijo.Multiregistro do
     modo = Keyword.get(opts, :modo, :estricto)
     metadata = %{modo: modo, desde: Entrada.origen(entrada, opts)}
 
+    largo_fijo = Parser.largo_fijo(multi, opts)
+
     Telemetria.span(:parsear, metadata, fn ->
       {resultado, lineas} =
         case Entrada.leer(entrada, opts) do
           {:ok, contenido} ->
-            {numeradas, iniciales} = Parser.preparar_numeradas(contenido, opts)
+            {numeradas, iniciales} = Parser.preparar_numeradas(contenido, opts, largo_fijo)
 
             {resultado, lineas} =
               numeradas |> con_ubicacion(multi) |> then(&recorrer(multi, &1, modo))
@@ -834,11 +836,12 @@ defmodule AnchoFijo.Multiregistro do
   def stream(%__MODULE__{} = multi, entrada, opts \\ []) do
     opts = Opciones.validar!(opts, Parser.opciones_de_stream(), "AnchoFijo.stream/3")
     metadata = Map.put(metadata_de(multi), :desde, Entrada.origen(entrada, opts))
+    largo_fijo = Parser.largo_fijo(multi, opts)
 
-    case Parser.fuente(entrada, opts) do
+    case Parser.fuente(entrada, opts, largo_fijo) do
       {:ok, lineas} ->
         multi
-        |> encadenar(lineas, opts, metadata)
+        |> encadenar(lineas, opts, metadata, largo_fijo)
         |> Parser.con_iniciales_en_stream(Parser.advertencias_de_marcas_de_entrada(entrada, opts))
 
       {:error, diagnosticos} ->
@@ -850,12 +853,12 @@ defmodule AnchoFijo.Multiregistro do
   # de la telemetría. Van juntas y no en un `instrumentar_stream/2` por
   # fuera porque el elemento de cierre no es una línea: hay que contarlo
   # como errores sin sumarlo a `lineas`, y eso solo se sabe desde acá.
-  defp encadenar(multi, lineas, opts, metadata) do
+  defp encadenar(multi, lineas, opts, metadata, largo_fijo) do
     numeradas =
       lineas
-      |> Parser.numerar_stream(Keyword.get(opts, :traza, false))
+      |> Parser.numerar_stream(Keyword.get(opts, :traza, false), largo_fijo)
       |> Stream.drop(Keyword.get(opts, :saltar, 0))
-      |> Stream.map(fn {linea, marca} -> {sin_terminador(linea), marca} end)
+      |> Parser.sin_terminadores(largo_fijo)
       |> descartar_vacias(Keyword.get(opts, :omitir_vacias, true))
       |> Parser.sin_bom(opts)
       |> con_ubicacion(multi)
@@ -929,9 +932,6 @@ defmodule AnchoFijo.Multiregistro do
 
   defp marcar(registro, %Traza{} = traza), do: Map.put(registro, Traza.clave(), traza)
   defp marcar(registro, _numero), do: registro
-
-  defp sin_terminador(linea) when is_binary(linea), do: Entrada.sin_terminador(linea)
-  defp sin_terminador(otro), do: otro
 
   # Como en `Parser`: ni las líneas en blanco ni la que es solo 0x1A, la
   # marca de fin de archivo de DOS.
