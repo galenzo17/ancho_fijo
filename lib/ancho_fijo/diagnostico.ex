@@ -81,8 +81,10 @@ defmodule AnchoFijo.Diagnostico do
   * `:campo_truncado` — al escribir, un `:texto` no cabía y se pidió
     `truncar: true`. Siempre de gravedad `:advertencia`.
   * `:regla` — el valor se leyó bien pero no cumple una regla del layout
-    (`en:`, `rango:`, `patron:`, `requerido_si:`, `prohibido_si:`). En modo
-    tolerante el registro se entrega igual, con este diagnóstico.
+    (`en:`, `rango:`, `patron:`, `requerido_si:`, `prohibido_si:`), o una
+    regla de la norma que valida un formato incluido (las descripciones de
+    2026 de `AnchoFijo.Formatos.Nacha.validar/1`). En modo tolerante el
+    registro se entrega igual, con este diagnóstico.
   * `:doble_codificacion` — un `:texto` trae UTF-8 decodificado como latin-1
     y vuelto a codificar (`operaciÃ³n`); el diagnóstico trae el texto
     reparado y dice si se aplicó. Siempre de gravedad `:advertencia`.

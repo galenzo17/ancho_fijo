@@ -47,7 +47,7 @@ defmodule AnchoFijo.Formatos do
     nacha: %{
       vigencias: ["2021"],
       fuente: Nacha.fuente(),
-      consultado: ~D[2026-10-16]
+      consultado: ~D[2026-12-24]
     },
     cuaderno43: %{
       vigencias: ["2012"],
