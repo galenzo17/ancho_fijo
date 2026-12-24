@@ -184,6 +184,15 @@ defmodule AnchoFijo.Detector do
       iex> {:ok, reporte} = AnchoFijo.Detector.detectar("ABCDEFGH\\nIJKLMNOP\\n")
       iex> AnchoFijo.Detector.contrastar(reporte, AnchoFijo.Layout.nuevo!(campos: [[nombre: :a, largo: 8]]))
       []
+
+  Un archivo sin terminadores que mide un múltiplo del layout son registros
+  pegados, y lo dice:
+
+      iex> {:ok, reporte} = AnchoFijo.Detector.detectar("ABCDEFGHIJKLMNOP")
+      iex> layout = AnchoFijo.Layout.nuevo!(campos: [[nombre: :a, largo: 8]])
+      iex> [diagnostico] = AnchoFijo.Detector.contrastar(reporte, layout)
+      iex> AnchoFijo.Diagnostico.mensaje(diagnostico)
+      "entrada: se esperaba un largo de línea de 8 bytes según el layout, llegó 16; el archivo no trae terminadores de línea y mide 2 registros del layout, uno tras otro (RECFM=F); léalo con terminador: :ninguno"
   """
   @spec contrastar(reporte(), Layout.t() | Multiregistro.t() | Enumerable.t()) :: [Diagnostico.t()]
   def contrastar(%{largo_predominante: _, encoding_probable: _}, %Multiregistro{}), do: []
@@ -858,17 +867,71 @@ defmodule AnchoFijo.Detector do
     Enum.map(contrastar(reporte, layout), &Diagnostico.mensaje/1)
   end
 
+  # Una muestra truncada sin ningún terminador no tiene ninguna línea
+  # entera que medir: es el archivo `RECFM=F` de más de una muestra.
+  defp contrastar_largo(
+         %{largo_predominante: nil, terminador: :ninguno, muestra_truncada?: true},
+         layout
+       ) do
+    if largo_fijo_en_bytes?(layout) do
+      esperado = Layout.largo(layout)
+
+      [
+        Diagnostico.nuevo(
+          tipo: :entrada,
+          esperado: "un largo de línea de #{esperado} bytes según el layout",
+          recibido: "una muestra sin ningún terminador de línea",
+          causa_probable:
+            "si son registros de #{esperado} bytes uno tras otro (RECFM=F), léalo con " <>
+              "terminador: :ninguno"
+        )
+      ]
+    else
+      []
+    end
+  end
+
   defp contrastar_largo(%{largo_predominante: nil}, _layout), do: []
 
   defp contrastar_largo(reporte, layout) do
     esperado = Layout.largo(layout)
     encontrado = largo_comparable(reporte, layout)
 
-    if encontrado == esperado do
-      []
-    else
-      [desajuste_de_largo(esperado, encontrado, layout)]
+    cond do
+      encontrado == esperado -> []
+      sin_terminadores?(reporte, layout) -> [sin_terminadores(esperado, reporte)]
+      true -> [desajuste_de_largo(esperado, encontrado, layout)]
     end
+  end
+
+  # Una sola línea, sin ningún terminador, que mide un múltiplo del largo
+  # del layout: son registros pegados (`RECFM=F`), no una línea mal
+  # declarada. El largo se compara en bytes, así que solo con un layout que
+  # mide siempre lo mismo en bytes, que es lo que `terminador: :ninguno`
+  # exige.
+  defp sin_terminadores?(%{terminador: :ninguno, lineas_analizadas: 1} = reporte, layout) do
+    largo = reporte.largo_predominante
+    esperado = Layout.largo(layout)
+
+    largo_fijo_en_bytes?(layout) and largo > esperado and rem(largo, esperado) == 0
+  end
+
+  defp sin_terminadores?(_reporte, _layout), do: false
+
+  defp largo_fijo_en_bytes?(%Layout{unidad: :bytes}), do: true
+  defp largo_fijo_en_bytes?(%Layout{encoding: encoding}), do: encoding in [:latin1, :cp1252]
+
+  defp sin_terminadores(esperado, reporte) do
+    cuantos = "#{div(reporte.largo_predominante, esperado)} registros"
+
+    Diagnostico.nuevo(
+      tipo: :entrada,
+      esperado: "un largo de línea de #{esperado} bytes según el layout",
+      recibido: reporte.largo_predominante,
+      causa_probable:
+        "el archivo no trae terminadores de línea y mide #{cuantos} del layout, uno tras otro " <>
+          "(RECFM=F); léalo con terminador: :ninguno"
+    )
   end
 
   defp largo_comparable(reporte, %Layout{unidad: :caracteres} = _layout) do

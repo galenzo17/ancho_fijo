@@ -261,6 +261,20 @@ diagnósticos de un archivo de 2 GB para devolverlos al final anularía el punto
 ser lazy. Las advertencias viajan pegadas a su registro por la misma razón: no
 hay dónde juntarlas.
 
+### Registros sin terminador de línea
+
+Un archivo `RECFM=F` de mainframe (o lo que `escribir/3` produce con
+`terminador: :ninguno`) trae los registros pegados. `terminador: :ninguno`
+corta cada `largo` bytes del layout, en `parsear/3` y en `stream/3`:
+
+```elixir
+AnchoFijo.parsear(layout, "CLP001234USD000567", terminador: :ninguno)
+```
+
+Un `\r` o un `\n` dentro de un registro es un dato. Necesita un largo fijo
+en bytes (`unidad: :bytes`, o `:caracteres` con `:latin1` o `:cp1252`); en
+un `Multiregistro`, todos los tipos tienen que medir lo mismo.
+
 ### Escribir con el mismo layout
 
 Para mandarle la nómina al banco hay que generarla con el formato del anexo,

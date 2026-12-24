@@ -203,6 +203,73 @@ defmodule AnchoFijo.Entrada do
     end
   end
 
+  @bom_utf8 <<0xEF, 0xBB, 0xBF>>
+
+  # Registros de largo fijo uno tras otro, sin terminador (`RECFM=F`): cada
+  # `largo` bytes es un registro, sin mirar qué bytes son. Un `\r` o un `\n`
+  # dentro de un registro es un dato (un COMP-3 puede traer 0x0D), así que
+  # acá no se busca ningún terminador. Lo que se corta son bloques: uno para
+  # un binario, los del archivo para una ruta, los del enumerable del
+  # llamador; un registro puede quedar partido entre dos y se arrastra.
+  #
+  # Dos excepciones, las dos en los extremos. Un BOM UTF-8 al principio va
+  # pegado al primer registro, que mide `largo + 3`: así `bom: :ignorar` lo
+  # saca como en un archivo con terminadores, y con `:rechazar` el
+  # diagnóstico de largo de la línea 1 lo nombra, en vez de correr todos los
+  # registros tres bytes. Y un resto final hecho solo de `\r` y `\n` (el
+  # salto que deja un editor o una transferencia en modo texto) sale como
+  # `""`, que `omitir_vacias` descarta; cualquier otro resto corto sale tal
+  # cual y es un diagnóstico de largo. Cada registro es un sub-binario del
+  # bloque, sin copia, y se entrega de a uno.
+  @doc false
+  @spec cortar_registros(Enumerable.t(), pos_integer()) :: Enumerable.t()
+  def cortar_registros(bloques, largo) when is_integer(largo) and largo > 0 do
+    Stream.transform(
+      bloques,
+      fn -> {:inicio, ""} end,
+      fn
+        bloque, {fase, ""} when is_binary(bloque) -> cortar_fijos(fase, bloque, largo)
+        bloque, {fase, resto} when is_binary(bloque) -> cortar_fijos(fase, resto <> bloque, largo)
+        otro, acumulado -> {[otro], acumulado}
+      end,
+      fn {_fase, resto} -> {resto_final(resto), {:resto, ""}} end,
+      fn _acumulado -> :ok end
+    )
+  end
+
+  # Al principio hay que ver tres bytes para saber si hay BOM, y con BOM,
+  # tener el primer registro entero.
+  defp cortar_fijos(:inicio, datos, _largo) when byte_size(datos) < 3, do: {[], {:inicio, datos}}
+
+  defp cortar_fijos(:inicio, @bom_utf8 <> _ = datos, largo) do
+    if byte_size(datos) >= largo + 3 do
+      primero = binary_part(datos, 0, largo + 3)
+      resto = binary_part(datos, largo + 3, byte_size(datos) - largo - 3)
+      {siguientes, acumulado} = cortar_fijos(:resto, resto, largo)
+      {Stream.concat([primero], siguientes), acumulado}
+    else
+      {[], {:inicio, datos}}
+    end
+  end
+
+  defp cortar_fijos(_fase, datos, largo) do
+    completos = div(byte_size(datos), largo)
+    resto = binary_part(datos, completos * largo, byte_size(datos) - completos * largo)
+
+    registros =
+      if completos == 0,
+        do: [],
+        else: Stream.map(0..(completos - 1), &binary_part(datos, &1 * largo, largo))
+
+    {registros, {:resto, resto}}
+  end
+
+  defp resto_final(""), do: []
+
+  defp resto_final(resto) do
+    if String.replace(resto, ["\r", "\n"], "") == "", do: [""], else: [resto]
+  end
+
   defp leer_archivo(ruta, opts) do
     case File.read(ruta) do
       {:ok, contenido} -> {:ok, contenido}
