@@ -276,7 +276,11 @@ defmodule AnchoFijo.DetectorTest do
 
       assert reporte.encoding_probable == :ebcdic
       refute reporte.probablemente_ancho_fijo?
-      assert Enum.any?(reporte.observaciones, &(&1 =~ "EBCDIC" and &1 =~ "iconv -f IBM037"))
+
+      assert Enum.any?(
+               reporte.observaciones,
+               &(&1 =~ "EBCDIC" and &1 =~ "encoding: :cp037" and &1 =~ "COMP-3")
+             )
 
       # Un latin-1 de verdad no se confunde: tiene bytes ASCII.
       {:ok, latin1} = Detector.detectar(ruta("nomina_latin1.txt"))

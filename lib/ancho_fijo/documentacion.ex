@@ -47,6 +47,7 @@ defmodule AnchoFijo.Documentacion do
   alias AnchoFijo.Layout
   alias AnchoFijo.Multiregistro
   alias AnchoFijo.Opciones
+  alias AnchoFijo.Transcodificacion
 
   @formatos [:markdown, :csv, :json]
   @idiomas [:es, :en]
@@ -309,6 +310,7 @@ defmodule AnchoFijo.Documentacion do
   @tipos_traducibles [
     :texto,
     :entero,
+    :empaquetado,
     :fecha,
     :hora,
     :fecha_hora,
@@ -330,6 +332,7 @@ defmodule AnchoFijo.Documentacion do
   # carácter de un relleno, la validación de un RUT, el encoding propio.
   defp formato_de(%Campo{} = campo, idioma) do
     (rasgos_numericos(campo, idioma) ++
+       rasgos_de_mainframe(campo, idioma) ++
        rasgos_del_tipo(campo, idioma) ++ rasgos_sin_valor(campo, idioma))
     |> Enum.filter(&is_binary/1)
     |> case do
@@ -363,6 +366,14 @@ defmodule AnchoFijo.Documentacion do
     ]
   end
 
+  # El signo de un zoned decimal y el de un empaquetado.
+  defp rasgos_de_mainframe(%Campo{} = campo, idioma) do
+    [
+      campo.signo == :sobreimpreso && t(:signo_sobreimpreso, idioma),
+      Map.get(campo.opciones, :sin_signo) == true && t(:sin_signo, idioma)
+    ]
+  end
+
   # Qué dice el archivo cuando el dato falta, y qué se escribe entonces.
   defp rasgos_sin_valor(%Campo{reglas: reglas}, idioma) do
     [
@@ -381,9 +392,7 @@ defmodule AnchoFijo.Documentacion do
 
   defp formato_texto(formato) when is_binary(formato), do: formato
 
-  defp encoding(:utf8), do: "UTF-8"
-  defp encoding(:latin1), do: "latin-1"
-  defp encoding(:cp1252), do: "Windows-1252"
+  defp encoding(encoding), do: Transcodificacion.nombre(encoding)
 
   defp describir_discriminador(%{campo: campo, posicion: p, largo: l}, idioma),
     do:
@@ -432,6 +441,7 @@ defmodule AnchoFijo.Documentacion do
     no: {"no", "no"},
     texto: {"texto", "text"},
     entero: {"entero", "integer"},
+    empaquetado: {"empaquetado (COMP-3)", "packed decimal (COMP-3)"},
     fecha: {"fecha", "date"},
     hora: {"hora", "time"},
     fecha_hora: {"fecha y hora", "datetime"},
@@ -446,6 +456,8 @@ defmodule AnchoFijo.Documentacion do
     nulos: {"sin valor si es", "no value when"},
     transliterar: {"sin tildes (ASCII)", "no accents (ASCII)"},
     signo_final: {"signo al final", "trailing sign"},
+    signo_sobreimpreso: {"signo sobreimpreso", "overpunched sign"},
+    sin_signo: {"sin signo", "unsigned"},
     literal: {"literal", "literal"},
     relleno_de: {"relleno de", "padded with"},
     grupo: {"grupo", "group"},

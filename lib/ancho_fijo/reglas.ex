@@ -55,7 +55,7 @@ defmodule AnchoFijo.Reglas do
   @spec desde_atributos(map()) :: t()
   def desde_atributos(atributos), do: struct(%__MODULE__{}, Map.take(atributos, @claves))
 
-  @con_rango [:entero, :decimal, :fecha, :hora, :fecha_hora]
+  @con_rango [:entero, :decimal, :empaquetado, :fecha, :hora, :fecha_hora]
 
   # ------------------------------------------------------------ definición
 
@@ -147,6 +147,11 @@ defmodule AnchoFijo.Reglas do
     do: is_nil(del_campo) or moneda == del_campo
 
   defp del_tipo?(valor, %{tipo: :decimal}), do: numerico?(valor)
+  defp del_tipo?(valor, %{tipo: :empaquetado, precision: nil}), do: is_integer(valor)
+
+  defp del_tipo?(valor, %{tipo: :empaquetado}),
+    do: numerico?(valor) and not is_struct(valor, Monto)
+
   defp del_tipo?(valor, %{tipo: :fecha}), do: is_struct(valor, Date)
   defp del_tipo?(valor, %{tipo: :hora}), do: is_struct(valor, Time)
   defp del_tipo?(valor, %{tipo: :fecha_hora}), do: is_struct(valor, NaiveDateTime)
@@ -157,6 +162,9 @@ defmodule AnchoFijo.Reglas do
 
   defp describir_tipo(:decimal),
     do: "enteros, tuplas {unidades, precision}, AnchoFijo.Monto de la moneda del campo o Decimal"
+
+  defp describir_tipo(:empaquetado),
+    do: "enteros, o con :precision tuplas {unidades, precision} o Decimal"
 
   defp describir_tipo(:fecha), do: "fechas (%Date{})"
   defp describir_tipo(:hora), do: "horas (%Time{})"

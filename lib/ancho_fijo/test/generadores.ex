@@ -91,6 +91,7 @@ if Code.ensure_loaded?(StreamData) do
     alias AnchoFijo.Parser
     alias AnchoFijo.Reglas
     alias AnchoFijo.Rut
+    alias AnchoFijo.Tipo.Empaquetado
     alias AnchoFijo.Tipo.Patron
 
     @letras [?a..?z, ?A..?Z]
@@ -199,10 +200,22 @@ if Code.ensure_loaded?(StreamData) do
     end
 
     defp rompible?(campo),
-      do: campo.tipo in [:entero, :decimal, :fecha, :hora, :fecha_hora, :rut, :constante]
+      do:
+        campo.tipo in [
+          :entero,
+          :decimal,
+          :empaquetado,
+          :fecha,
+          :hora,
+          :fecha_hora,
+          :rut,
+          :constante
+        ]
 
     # Letras donde el campo espera dígitos (o el literal): el largo se
-    # conserva para que el único diagnóstico sea el del campo.
+    # conserva para que el único diagnóstico sea el del campo. En EBCDIC
+    # una X ASCII (0x58) es `ì`, que tampoco es un dígito; en un empaquetado
+    # deja 0x8 en el medio byte del signo, que no es un signo.
     defp romper(linea, campo, %Layout{unidad: :caracteres}) do
       {desde, _} = Campo.rango(campo)
 
@@ -270,18 +283,26 @@ if Code.ensure_loaded?(StreamData) do
     defp con_reglas(%Campo{} = campo, layout), do: por_tipo(campo, layout)
 
     # Los valores dentro del rango, en la forma del tipo.
-    defp en_rango(%Campo{tipo: :entero, reglas: %{rango: {min, max}}, largo: largo}) do
-      desde..hasta//_ = rango(largo)
+    defp en_rango(%Campo{tipo: :entero, reglas: %{rango: {min, max}}, largo: largo} = campo) do
+      desde..hasta//_ = rango(largo, campo.signo)
       integer(max(min || desde, desde)..min(max || hasta, hasta))
     end
 
     defp en_rango(%Campo{tipo: :decimal, reglas: %{rango: {min, max}}} = campo) do
       digitos = if campo.separador == :implicito, do: campo.largo, else: max(campo.largo - 1, 1)
-      desde..hasta//_ = rango(digitos)
+      desde..hasta//_ = rango(digitos, campo.signo)
       a_unidades = fn extremo -> extremo && unidades_de(extremo, campo.precision) end
 
       integer(max(a_unidades.(min) || desde, desde)..min(a_unidades.(max) || hasta, hasta))
       |> map(&valor_decimal(&1, campo))
+    end
+
+    defp en_rango(%Campo{tipo: :empaquetado, reglas: %{rango: {min, max}}} = campo) do
+      desde..hasta//_ = empaquetables(campo)
+      a_unidades = fn extremo -> extremo && unidades_de(extremo, campo.precision || 0) end
+
+      integer(max(a_unidades.(min) || desde, desde)..min(a_unidades.(max) || hasta, hasta))
+      |> map(&Empaquetado.valor(&1, campo))
     end
 
     defp en_rango(%Campo{tipo: :fecha, reglas: %{rango: {min, max}}}) do
@@ -314,6 +335,10 @@ if Code.ensure_loaded?(StreamData) do
     defp por_tipo(%Campo{tipo: :texto} = campo, layout), do: texto(campo, layout)
     defp por_tipo(%Campo{tipo: :entero} = campo, _layout), do: entero(campo)
     defp por_tipo(%Campo{tipo: :decimal} = campo, _layout), do: decimal(campo)
+
+    defp por_tipo(%Campo{tipo: :empaquetado} = campo, _layout),
+      do: campo |> empaquetables() |> integer() |> map(&Empaquetado.valor(&1, campo))
+
     defp por_tipo(%Campo{tipo: :fecha} = campo, _layout), do: fecha(campo)
     defp por_tipo(%Campo{tipo: :hora} = campo, _layout), do: hora(campo)
     defp por_tipo(%Campo{tipo: :fecha_hora} = campo, _layout), do: fecha_hora(campo)
@@ -346,15 +371,28 @@ if Code.ensure_loaded?(StreamData) do
       string(@letras, min_length: minimo, max_length: largo)
     end
 
-    defp entero(%Campo{largo: largo}), do: integer(rango(largo))
+    defp entero(%Campo{largo: largo, signo: signo}), do: integer(rango(largo, signo))
 
-    # Con un solo dígito no hay lugar para el signo.
-    defp rango(1), do: 0..9
-    defp rango(digitos), do: -(Integer.pow(10, digitos - 1) - 1)..(Integer.pow(10, digitos) - 1)
+    # Sobreimpreso, el signo no ocupa posición: todos los dígitos, con los
+    # dos signos. Si no, con un solo dígito no hay lugar para el signo.
+    defp rango(digitos, :sobreimpreso),
+      do: -(Integer.pow(10, digitos) - 1)..(Integer.pow(10, digitos) - 1)
+
+    defp rango(1, _signo), do: 0..9
+
+    defp rango(digitos, _signo),
+      do: -(Integer.pow(10, digitos - 1) - 1)..(Integer.pow(10, digitos) - 1)
 
     defp decimal(%Campo{largo: largo, separador: separador} = campo) do
       digitos = if separador == :implicito, do: largo, else: max(largo - 1, 1)
-      map(integer(rango(digitos)), &valor_decimal(&1, campo))
+      map(integer(rango(digitos, campo.signo)), &valor_decimal(&1, campo))
+    end
+
+    # Las unidades que caben en el campo empaquetado: 2 * largo - 1 dígitos,
+    # sin negativos si es sin signo.
+    defp empaquetables(%Campo{largo: largo} = campo) do
+      tope = Integer.pow(10, Empaquetado.digitos(largo)) - 1
+      if Map.get(campo.opciones, :sin_signo, false), do: 0..tope, else: -tope..tope
     end
 
     # La forma que el campo lee: Decimal, Monto o la tupla.
@@ -463,7 +501,7 @@ if Code.ensure_loaded?(StreamData) do
       end
     end
 
-    defp con_codigo(linea, %{posicion: posicion, largo: largo}, %{valores: [valor | _]}) do
+    defp con_codigo(linea, %{posicion: posicion, largo: largo}, %{crudos: [valor | _]}) do
       desde = posicion - 1
 
       binary_part(linea, 0, desde) <>

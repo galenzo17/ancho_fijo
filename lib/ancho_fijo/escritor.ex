@@ -55,9 +55,11 @@ defmodule AnchoFijo.Escritor do
       como relleno en blanco con `opcional: true`, y sin `:opcional` es un
       error. Un valor que se escribiría igual que un centinela de `:nulos`
       es un error: se volvería a leer como `nil`.
-    * El encoding del layout se respeta: con `encoding: :latin1` o `:cp1252` el
-      texto sale en ese encoding, y un carácter que no tiene es un error con el
-      carácter y su posición. El ancho se mide en la `:unidad` del layout.
+    * El encoding del layout se respeta: con `encoding: :latin1`, `:cp1252` o
+      un EBCDIC el texto sale en ese encoding, y un carácter que no tiene es un
+      error con el carácter y su posición. Los huecos entre campos y el
+      relleno final van con el espacio del encoding (0x40 en EBCDIC). El
+      ancho se mide en la `:unidad` del layout.
 
   ## Opciones
 
@@ -79,6 +81,7 @@ defmodule AnchoFijo.Escritor do
   alias AnchoFijo.Opciones
   alias AnchoFijo.Reglas
   alias AnchoFijo.Telemetria
+  alias AnchoFijo.Transcodificacion
 
   @terminadores %{lf: "\n", crlf: "\r\n", cr: "\r", ninguno: ""}
 
@@ -263,7 +266,7 @@ defmodule AnchoFijo.Escritor do
     {segmentos, cursor, advertencias, errores} =
       Enum.reduce(layout.campos, {[], 1, [], []}, fn campo,
                                                      {segmentos, cursor, advertencias, errores} ->
-        hueco = String.duplicate(" ", campo.posicion - cursor)
+        hueco = Transcodificacion.espacios(campo.posicion - cursor, layout.encoding)
 
         case formatear(campo, registro, contexto) do
           {:ok, texto, nuevas} ->
@@ -277,7 +280,7 @@ defmodule AnchoFijo.Escritor do
 
     case errores ++ Enum.reverse(cruzadas(layout, registro, contexto)) do
       [] ->
-        relleno_final = String.duplicate(" ", layout.largo + 1 - cursor)
+        relleno_final = Transcodificacion.espacios(layout.largo + 1 - cursor, layout.encoding)
 
         {:ok, IO.iodata_to_binary(Enum.reverse([relleno_final | segmentos])),
          Enum.reverse(advertencias)}

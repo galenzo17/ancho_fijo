@@ -43,7 +43,8 @@ defmodule AnchoFijo.Detector do
       latin-1 y secuencias UTF-8 en el mismo archivo, que es lo que pasa
       cuando el texto libre viene en UTF-8 y el resto no), `:utf16` (el
       "Unicode" de Notepad y Excel: hay que convertirlo antes) o `:ebcdic`
-      (un archivo de mainframe transferido en binario: ídem).
+      (un archivo de mainframe transferido en binario: se lee con
+      `encoding: :cp037`, `:cp1047` o `:cp500`, sin convertirlo).
     * `:bom` — `:utf8` (`EF BB BF`, lo que dejan Notepad y Excel "CSV
       UTF-8"), `:utf16le`, `:utf16be` o `nil`. Los largos se cuentan sin él.
     * `:marca_final_dos?` — si el archivo termina con `0x1A`, la marca de
@@ -349,9 +350,10 @@ defmodule AnchoFijo.Detector do
     end
   end
 
-  # UTF-16 y EBCDIC no son encodings que el layout pueda declarar: el
-  # archivo hay que convertirlo. Se reconocen antes de mirar los bytes
-  # inválidos, porque en los dos casos casi todo byte lo sería.
+  # UTF-16 no es un encoding que el layout pueda declarar, y EBCDIC son
+  # tres (cp037, cp1047, cp500) que la muestra no distingue. Se reconocen
+  # antes de mirar los bytes inválidos, porque en los dos casos casi todo
+  # byte lo sería.
   defp analizar_encoding(_lineas, bom, _muestra) when bom in [:utf16le, :utf16be],
     do: %{encoding_probable: :utf16, bytes_no_utf8: []}
 
@@ -705,10 +707,11 @@ defmodule AnchoFijo.Detector do
 
   defp observacion_encoding(%{encoding_probable: :ebcdic}) do
     [
-      "parece EBCDIC (cp037 o cp500, un archivo de mainframe transferido en binario): casi " <>
-        "ningún byte es una letra o un dígito ASCII y el espacio EBCDIC (0x40) es de los más " <>
-        "frecuentes; " <>
-        "conviértalo antes, por ejemplo con iconv -f IBM037 -t UTF-8"
+      "parece EBCDIC (un archivo de mainframe transferido en binario): casi ningún byte es " <>
+        "una letra o un dígito ASCII y el espacio EBCDIC (0x40) es de los más frecuentes; " <>
+        "declare encoding: :cp037 en el layout (o :cp1047, :cp500, según el code page del " <>
+        "mainframe) y léalo sin convertirlo: un iconv destruye los campos empaquetados " <>
+        "(COMP-3); si los registros vienen sin terminador, terminador: :ninguno"
     ]
   end
 
@@ -919,7 +922,7 @@ defmodule AnchoFijo.Detector do
   defp sin_terminadores?(_reporte, _layout), do: false
 
   defp largo_fijo_en_bytes?(%Layout{unidad: :bytes}), do: true
-  defp largo_fijo_en_bytes?(%Layout{encoding: encoding}), do: encoding in [:latin1, :cp1252]
+  defp largo_fijo_en_bytes?(%Layout{encoding: encoding}), do: Transcodificacion.un_byte?(encoding)
 
   defp sin_terminadores(esperado, reporte) do
     cuantos = "#{div(reporte.largo_predominante, esperado)} registros"
@@ -1017,6 +1020,22 @@ defmodule AnchoFijo.Detector do
         )
       ]
     end
+  end
+
+  defp contrastar_encoding(%{encoding_probable: :ebcdic}, %Layout{encoding: encoding}) do
+    if Transcodificacion.ebcdic?(encoding),
+      do: [],
+      else: [
+        Diagnostico.nuevo(
+          tipo: :entrada,
+          esperado:
+            "un archivo #{encoding}, porque el layout declara encoding: #{inspect(encoding)}",
+          recibido: "bytes que parecen EBCDIC: el espacio es 0x40 y casi no hay letras ASCII",
+          causa_probable:
+            "el archivo viene de un mainframe sin convertir; declare encoding: :cp037 (o " <>
+              ":cp1047, :cp500) en el layout"
+        )
+      ]
   end
 
   defp contrastar_encoding(_reporte, _layout), do: []

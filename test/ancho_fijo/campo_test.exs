@@ -789,7 +789,9 @@ defmodule AnchoFijo.CampoTest do
 
     test "un encoding que no existe, o uno por campo con unidad :caracteres, es un layout inválido" do
       assert {:error, [d]} = Campo.nuevo(nombre: :m, largo: 10, encoding: :cp866)
-      assert d.esperado == ":encoding :utf8, :latin1 o :cp1252, o ninguno para usar el del layout"
+
+      assert d.esperado ==
+               ":encoding en [:utf8, :latin1, :cp1252, :cp037, :cp1047, :cp500], o ninguno para usar el del layout"
 
       assert {:error, [d]} =
                AnchoFijo.Layout.nuevo(
@@ -890,7 +892,7 @@ defmodule AnchoFijo.CampoTest do
     test "rechaza un :signo que no reconoce" do
       {:error, [diagnostico]} = Campo.nuevo(nombre: :a, largo: 4, tipo: :entero, signo: :atras)
 
-      assert diagnostico.esperado == ":signo en [:inicial, :final]"
+      assert diagnostico.esperado == ":signo en [:inicial, :final, :sobreimpreso]"
     end
 
     test ":signo solo aplica a :entero y :decimal" do

@@ -1,7 +1,7 @@
 defmodule AnchoFijo.Tipo do
   @moduledoc """
   El behaviour de los tipos de campo. Los tipos de la librería (`:texto`,
-  `:entero`, `:decimal`, `:fecha`, `:hora`, `:fecha_hora`, `:rut`,
+  `:entero`, `:decimal`, `:empaquetado`, `:fecha`, `:hora`, `:fecha_hora`, `:rut`,
   `:constante`, `:relleno`, `:grupo`, `:variante`) lo implementan, y un tipo propio se agrega sin
   tocar la librería: un módulo con tres funciones y `tipo: MiApp.Hora` en
   el layout.
@@ -122,6 +122,7 @@ defmodule AnchoFijo.Tipo do
     texto: AnchoFijo.Tipo.Texto,
     entero: AnchoFijo.Tipo.Entero,
     decimal: AnchoFijo.Tipo.Decimal,
+    empaquetado: AnchoFijo.Tipo.Empaquetado,
     fecha: AnchoFijo.Tipo.Fecha,
     hora: AnchoFijo.Tipo.Hora,
     fecha_hora: AnchoFijo.Tipo.FechaHora,

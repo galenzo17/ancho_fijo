@@ -3,8 +3,8 @@ defmodule AnchoFijo.Transcodificacion do
   Decodifica bytes a UTF-8 y, cuando no puede, explica por qué.
 
   El encoding es el primer sospechoso de cualquier integración bancaria: los
-  mainframes emiten latin-1, los ERP modernos UTF-8, y nadie lo declara en el
-  archivo. Este módulo convierte y diagnostica; nunca levanta una excepción por
+  mainframes emiten EBCDIC o latin-1, los ERP modernos UTF-8, y nadie lo
+  declara en el archivo. Este módulo convierte y diagnostica; nunca levanta una excepción por
   un byte raro.
 
       iex> AnchoFijo.Transcodificacion.a_utf8(<<74, 79, 83, 201>>, :latin1)
@@ -18,7 +18,7 @@ defmodule AnchoFijo.Transcodificacion do
 
   ## Caracteres de control
 
-  Los tres encodings rechazan los caracteres de control (0x00–0x1F menos el
+  Todos los encodings rechazan los caracteres de control (0x00–0x1F menos el
   tabulador, y 0x7F; en UTF-8 y latin-1 también 0x80–0x9F). No es purismo:
   el rango 0x80–0x9F es control en latin-1 pero contiene comillas y guiones
   en Windows-1252, así que encontrarlo ahí casi siempre significa que el
@@ -36,6 +36,27 @@ defmodule AnchoFijo.Transcodificacion do
       {:ok, "JOSÉ “X”"}
       iex> AnchoFijo.Transcodificacion.de_utf8("€ 10", :cp1252)
       {:ok, <<0x80, 32, 49, 48>>}
+
+  ## EBCDIC
+
+  `:cp037` (IBM 037, el de los mainframes de América y Europa occidental),
+  `:cp1047` (IBM 1047, el de z/OS Unix y los compiladores C) y `:cp500` (IBM
+  500, el internacional) son los EBCDIC latinos: un byte por carácter y los
+  mismos 256 caracteres que latin-1 en otro orden. Difieren entre sí en seis
+  o siete bytes, casi todos corchetes y signos (`[`, `]`, `!`, `^`, `¬`, `|`,
+  `¢`); letras, dígitos, acentos y la ñ están en el mismo lugar en los tres.
+  Las tablas son las de IBM que publica ICU.
+
+      iex> AnchoFijo.Transcodificacion.a_utf8(<<0xD1, 0xD6, 0xE2, 0x71, 0x40, 0xD7, 0xC5, 0x69, 0xC1>>, :cp037)
+      {:ok, "JOSÉ PEÑA"}
+      iex> AnchoFijo.Transcodificacion.de_utf8("[1]", :cp037)
+      {:ok, <<0xBA, 0xF1, 0xBB>>}
+      iex> AnchoFijo.Transcodificacion.de_utf8("[1]", :cp1047)
+      {:ok, <<0xAD, 0xF1, 0xBD>>}
+
+  En EBCDIC los controles son los bytes 0x00–0x3F y 0xFF: un campo
+  empaquetado (COMP-3) leído como texto cae ahí casi siempre, y la causa
+  probable lo dice.
   """
 
   @typedoc """
@@ -68,7 +89,10 @@ defmodule AnchoFijo.Transcodificacion do
           optional(atom()) => term()
         }
 
-  @type encoding :: :utf8 | :latin1 | :cp1252
+  @type encoding :: :utf8 | :latin1 | :cp1252 | :cp037 | :cp1047 | :cp500
+
+  @encodings [:utf8, :latin1, :cp1252, :cp037, :cp1047, :cp500]
+  @ebcdic [:cp037, :cp1047, :cp500]
 
   # Windows-1252 en 0x80–0x9F: byte a punto de código. Lo demás es latin-1.
   @cp1252 %{
@@ -103,6 +127,124 @@ defmodule AnchoFijo.Transcodificacion do
   @cp1252_inversa Map.new(@cp1252, fn {byte, codepoint} -> {codepoint, byte} end)
   @cp1252_sin_definir [0x81, 0x8D, 0x8F, 0x90, 0x9D]
 
+  # IBM 037: el punto de código de cada byte, una fila por medio byte alto
+  # (0x0_ a 0xF_). Transcrito de ibm-37_P100-1995.ucm de ICU, igual al codec
+  # cp037 de Python byte por byte.
+  @cp037 """
+         00 01 02 03 9C 09 86 7F 97 8D 8E 0B 0C 0D 0E 0F
+         10 11 12 13 9D 85 08 87 18 19 92 8F 1C 1D 1E 1F
+         80 81 82 83 84 0A 17 1B 88 89 8A 8B 8C 05 06 07
+         90 91 16 93 94 95 96 04 98 99 9A 9B 14 15 9E 1A
+         20 A0 E2 E4 E0 E1 E3 E5 E7 F1 A2 2E 3C 28 2B 7C
+         26 E9 EA EB E8 ED EE EF EC DF 21 24 2A 29 3B AC
+         2D 2F C2 C4 C0 C1 C3 C5 C7 D1 A6 2C 25 5F 3E 3F
+         F8 C9 CA CB C8 CD CE CF CC 60 3A 23 40 27 3D 22
+         D8 61 62 63 64 65 66 67 68 69 AB BB F0 FD FE B1
+         B0 6A 6B 6C 6D 6E 6F 70 71 72 AA BA E6 B8 C6 A4
+         B5 7E 73 74 75 76 77 78 79 7A A1 BF D0 DD DE AE
+         5E A3 A5 B7 A9 A7 B6 BC BD BE 5B 5D AF A8 B4 D7
+         7B 41 42 43 44 45 46 47 48 49 AD F4 F6 F2 F3 F5
+         7D 4A 4B 4C 4D 4E 4F 50 51 52 B9 FB FC F9 FA FF
+         5C F7 53 54 55 56 57 58 59 5A B2 D4 D6 D2 D3 D5
+         30 31 32 33 34 35 36 37 38 39 B3 DB DC D9 DA 9F
+         """
+         |> String.split()
+         |> Enum.map(&String.to_integer(&1, 16))
+
+  # IBM 500 e IBM 1047 son IBM 037 con unos pocos bytes cambiados de lugar
+  # (ibm-500_P100-1995.ucm, ibm-1047_P100-1995.ucm).
+  @cambios %{
+    cp037: %{},
+    cp500: %{
+      0x4A => ?[,
+      0x4F => ?!,
+      0x5A => ?],
+      0x5F => ?^,
+      0xB0 => 0xA2,
+      0xBA => 0xAC,
+      0xBB => ?|
+    },
+    cp1047: %{0x5F => ?^, 0xAD => ?[, 0xB0 => 0xAC, 0xBA => 0xDD, 0xBB => 0xA8, 0xBD => ?]}
+  }
+
+  # Por code page, {de byte a punto de código, de punto de código a byte}:
+  # cada tabla es una permutación de U+0000..U+00FF, así que la inversa
+  # también es una tupla de 256.
+  @tablas_ebcdic Map.new(@cambios, fn {nombre, cambios} ->
+                   directa =
+                     @cp037
+                     |> Enum.with_index()
+                     |> Enum.map(fn {codepoint, byte} -> Map.get(cambios, byte, codepoint) end)
+
+                   inversa =
+                     directa
+                     |> Enum.with_index()
+                     |> Enum.sort()
+                     |> Enum.map(fn {_codepoint, byte} -> byte end)
+
+                   {nombre, {List.to_tuple(directa), List.to_tuple(inversa)}}
+                 end)
+
+  @doc """
+  Los encodings que un layout o un campo pueden declarar.
+
+      iex> AnchoFijo.Transcodificacion.encodings()
+      [:utf8, :latin1, :cp1252, :cp037, :cp1047, :cp500]
+  """
+  @spec encodings() :: [encoding()]
+  def encodings, do: @encodings
+
+  @doc """
+  Si el encoding usa un byte por carácter: todos menos UTF-8. Es lo que
+  hace que bytes y caracteres midan lo mismo.
+
+      iex> AnchoFijo.Transcodificacion.un_byte?(:cp037)
+      true
+      iex> AnchoFijo.Transcodificacion.un_byte?(:utf8)
+      false
+  """
+  @spec un_byte?(encoding()) :: boolean()
+  def un_byte?(encoding), do: encoding != :utf8
+
+  @doc """
+  Si el encoding es EBCDIC. En EBCDIC un byte ASCII no es el mismo
+  carácter: el espacio es 0x40, que en ASCII es `@`.
+
+      iex> AnchoFijo.Transcodificacion.ebcdic?(:cp1047)
+      true
+      iex> AnchoFijo.Transcodificacion.ebcdic?(:latin1)
+      false
+  """
+  @spec ebcdic?(encoding()) :: boolean()
+  def ebcdic?(encoding), do: encoding in @ebcdic
+
+  @doc """
+  `n` espacios en el encoding: los huecos entre campos y el relleno final de
+  una línea, que en EBCDIC son 0x40 y no 0x20.
+
+      iex> AnchoFijo.Transcodificacion.espacios(3, :cp037)
+      "@@@"
+      iex> AnchoFijo.Transcodificacion.espacios(2, :latin1)
+      "  "
+  """
+  @spec espacios(non_neg_integer(), encoding()) :: binary()
+  def espacios(n, encoding) when encoding in @ebcdic, do: :binary.copy(<<0x40>>, n)
+  def espacios(n, _encoding), do: :binary.copy(" ", n)
+
+  @doc """
+  El nombre del encoding para un mensaje.
+
+      iex> AnchoFijo.Transcodificacion.nombre(:cp037)
+      "EBCDIC IBM 037"
+  """
+  @spec nombre(encoding()) :: String.t()
+  def nombre(:utf8), do: "UTF-8"
+  def nombre(:latin1), do: "latin-1"
+  def nombre(:cp1252), do: "Windows-1252"
+  def nombre(:cp037), do: "EBCDIC IBM 037"
+  def nombre(:cp1047), do: "EBCDIC IBM 1047"
+  def nombre(:cp500), do: "EBCDIC IBM 500"
+
   @doc "Los bytes de 0x80–0x9F que Windows-1252 define, con su punto de código."
   @spec cp1252() :: %{byte() => pos_integer()}
   def cp1252, do: @cp1252
@@ -131,6 +273,15 @@ defmodule AnchoFijo.Transcodificacion do
   def a_utf8(binario, :cp1252) when is_binary(binario) do
     case control_en_cp1252(binario, 0) do
       nil -> {:ok, cp1252_a_utf8(binario)}
+      detalle -> {:error, detalle}
+    end
+  end
+
+  def a_utf8(binario, encoding) when encoding in @ebcdic and is_binary(binario) do
+    {directa, _inversa} = Map.fetch!(@tablas_ebcdic, encoding)
+
+    case control_en_ebcdic(binario, directa, 0) do
+      nil -> {:ok, for(<<byte <- binario>>, into: "", do: <<elem(directa, byte)::utf8>>)}
       detalle -> {:error, detalle}
     end
   end
@@ -186,6 +337,15 @@ defmodule AnchoFijo.Transcodificacion do
     |> case do
       {:ok, bytes, _indice} -> {:ok, bytes |> Enum.reverse() |> :binary.list_to_bin()}
       error -> error
+    end
+  end
+
+  def de_utf8(texto, encoding) when encoding in @ebcdic and is_binary(texto) do
+    {_directa, inversa} = Map.fetch!(@tablas_ebcdic, encoding)
+
+    case Enum.find_index(String.to_charlist(texto), &(&1 > 255)) do
+      nil -> {:ok, for(<<codepoint::utf8 <- texto>>, into: "", do: <<elem(inversa, codepoint)>>)}
+      indice -> {:error, %{posicion: indice + 1, caracter: caracter_en(texto, indice)}}
     end
   end
 
@@ -486,6 +646,13 @@ defmodule AnchoFijo.Transcodificacion do
       "0x93 es un carácter de control en latin-1 pero una comilla en Windows-1252; el archivo probablemente es cp1252: declare encoding: :cp1252 en el layout"
   """
   @spec causa_probable(detalle(), encoding()) :: String.t()
+  def causa_probable(%{motivo: :caracter_de_control, byte: byte}, encoding)
+      when encoding in @ebcdic do
+    "el byte 0x#{hex(byte)} es un carácter de control en #{nombre(encoding)}: si el campo es " <>
+      "empaquetado (COMP-3) o binario no es texto, declare tipo: :empaquetado; si no, " <>
+      "revise el code page declarado"
+  end
+
   def causa_probable(%{motivo: :secuencia_incompleta}, _encoding) do
     "una secuencia UTF-8 quedó cortada a la mitad; si el archivo trae caracteres " <>
       "multibyte, las posiciones del layout no se pueden contar en bytes: " <>
@@ -581,6 +748,18 @@ defmodule AnchoFijo.Transcodificacion do
 
   defp control_en_cp1252(<<_byte, resto::binary>>, posicion),
     do: control_en_cp1252(resto, posicion + 1)
+
+  # En EBCDIC el control lo dice la tabla: el byte se traduce y se mira el
+  # punto de código, con el mismo criterio que en los demás encodings.
+  defp control_en_ebcdic(<<>>, _directa, _posicion), do: nil
+
+  defp control_en_ebcdic(<<byte, resto::binary>>, directa, posicion) do
+    codepoint = elem(directa, byte)
+
+    if codepoint != ?\t and (codepoint in 0x00..0x1F or codepoint in 0x7F..0x9F),
+      do: %{motivo: :caracter_de_control, posicion: posicion, byte: byte},
+      else: control_en_ebcdic(resto, directa, posicion + 1)
+  end
 
   # Sobre un binario ya validado como UTF-8, los únicos controles que no son
   # ASCII son U+0080..U+009F, que se codifican como 0xC2 seguido de

@@ -52,9 +52,10 @@ defmodule AnchoFijo.Layout do
 
     * `:campos` — obligatorio. Lista de definiciones de `AnchoFijo.Campo`
       (keyword lists, mapas o structs ya construidos).
-    * `:encoding` — `:utf8` (default), `:latin1` o `:cp1252` (Windows-1252,
+    * `:encoding` — `:utf8` (default), `:latin1`, `:cp1252` (Windows-1252,
       lo que exportan Excel y Notepad: latin-1 más el euro, las comillas
-      tipográficas y los guiones largos).
+      tipográficas y los guiones largos) o un EBCDIC de mainframe: `:cp037`,
+      `:cp1047` o `:cp500` (ver `AnchoFijo.Transcodificacion`).
     * `:unidad` — `:bytes` (default) o `:caracteres`. Ver más abajo.
     * `:relleno_final` — `:estricto` (default) o `:tolerar`. Ver más abajo.
     * `:largo` — largo total esperado por línea. Si se omite, se infiere del
@@ -98,7 +99,7 @@ defmodule AnchoFijo.Layout do
     :identidad,
     :decimales_como
   ]
-  @encodings [:utf8, :latin1, :cp1252]
+  @encodings AnchoFijo.Transcodificacion.encodings()
   @unidades [:bytes, :caracteres]
   @rellenos_finales [:estricto, :tolerar]
 
@@ -106,7 +107,7 @@ defmodule AnchoFijo.Layout do
           nombre: String.t() | nil,
           campos: [Campo.t()],
           largo: pos_integer(),
-          encoding: :utf8 | :latin1 | :cp1252,
+          encoding: AnchoFijo.Transcodificacion.encoding(),
           unidad: :bytes | :caracteres,
           relleno_final: :estricto | :tolerar,
           advertencias: [Diagnostico.t()],
@@ -158,6 +159,7 @@ defmodule AnchoFijo.Layout do
          campos = posicionar(campos),
          :ok <- validar_disposicion(campos),
          :ok <- validar_encodings(campos, globales),
+         :ok <- validar_empaquetados(campos, globales),
          :ok <- validar_variantes(campos),
          :ok <- validar_condiciones(campos),
          {:ok, identidad} <- validar_identidad(Map.get(atributos, :identidad), campos),
@@ -579,6 +581,41 @@ defmodule AnchoFijo.Layout do
 
   defp validar_encodings(_campos, _globales), do: :ok
 
+  # Un campo empaquetado son bytes, no texto: con `unidad: :caracteres` la
+  # línea se decodifica entera antes de cortar los campos, y los dígitos
+  # empaquetados no sobreviven esa decodificación.
+  defp validar_empaquetados(campos, %{unidad: :caracteres}) do
+    case Enum.find(con_anidados(campos), &(&1.tipo == :empaquetado)) do
+      nil ->
+        :ok
+
+      campo ->
+        {:error,
+         [
+           Diagnostico.nuevo(
+             tipo: :layout,
+             campo: campo.nombre,
+             esperado: "unidad: :bytes, porque el layout tiene un campo :empaquetado",
+             recibido: "unidad: :caracteres",
+             causa_probable:
+               "con :caracteres la línea se decodifica entera como texto, y un campo " <>
+                 "empaquetado (COMP-3) son bytes que no son texto en ningún encoding"
+           )
+         ]}
+    end
+  end
+
+  defp validar_empaquetados(_campos, _globales), do: :ok
+
+  # Los campos con los de sus grupos y sus variantes, a cualquier
+  # profundidad.
+  defp con_anidados(campos) do
+    Enum.flat_map(campos, fn campo ->
+      anidados = (campo.campos || []) ++ Enum.concat(Map.values(campo.variantes || %{}))
+      [campo | con_anidados(anidados)]
+    end)
+  end
+
   # El campo que elige una variante tiene que estar en el mismo layout y
   # venir antes: al leer la variante, su valor ya tiene que estar.
   defp validar_variantes(campos) do
@@ -728,17 +765,16 @@ defmodule AnchoFijo.Layout do
     ]
   end
 
-  # En latin-1 un relleno de un carácter es un byte, salvo que el carácter
-  # no exista en latin-1 (`"€"`): al escribir es un diagnóstico `:encoding` y
-  # al leer no se repone.
-  defp relleno_ancho(%Campo{relleno: relleno} = campo, encoding)
-       when encoding in [:latin1, :cp1252] do
+  # En un encoding de un byte, un relleno de un carácter es un byte, salvo
+  # que el carácter no exista en ese encoding (`"€"` en latin-1): al escribir
+  # es un diagnóstico `:encoding` y al leer no se repone.
+  defp relleno_ancho(%Campo{relleno: relleno} = campo, encoding) when encoding != :utf8 do
     case AnchoFijo.Transcodificacion.de_utf8(relleno, encoding) do
       {:ok, <<_byte>>} ->
         []
 
       _no_cabe ->
-        nombre = if encoding == :latin1, do: "latin-1", else: "Windows-1252"
+        nombre = AnchoFijo.Transcodificacion.nombre(encoding)
 
         [
           Diagnostico.nuevo(
