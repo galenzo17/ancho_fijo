@@ -89,7 +89,7 @@ defmodule AnchoFijo.TipoTest do
       assert {:error, [diagnostico]} =
                Layout.nuevo(campos: [[nombre: :h, largo: 4, tipo: TipoHora, precision: 2]])
 
-      assert diagnostico.esperado == ":precision solo en campos :decimal"
+      assert diagnostico.esperado == ":precision solo en campos :decimal o :empaquetado"
     end
 
     test "en blanco: nil con opcional, diagnóstico estándar sin él" do
@@ -126,7 +126,7 @@ defmodule AnchoFijo.TipoTest do
       assert {:error, [diagnostico]} = Layout.nuevo(campos: [[nombre: :h, largo: 4, tipo: :fechas]])
 
       assert diagnostico.esperado ==
-               "un :tipo en [:texto, :entero, :decimal, :fecha, :hora, :fecha_hora, :rut, :constante, :relleno, :grupo, :variante] o un módulo que implemente AnchoFijo.Tipo"
+               "un :tipo en [:texto, :entero, :decimal, :empaquetado, :fecha, :hora, :fecha_hora, :rut, :constante, :relleno, :grupo, :variante] o un módulo que implemente AnchoFijo.Tipo"
 
       assert diagnostico.recibido == ":fechas"
     end

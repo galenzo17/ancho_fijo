@@ -9,7 +9,19 @@ defmodule AnchoFijo.Tipo.Signo do
   alias AnchoFijo.Campo
   alias AnchoFijo.Tipo
 
-  @valores [:inicial, :final]
+  @valores [:inicial, :final, :sobreimpreso]
+
+  # El zoned decimal de COBOL: la zona del último dígito lleva el signo. En
+  # EBCDIC la zona C es positiva y la D negativa, y los bytes C0..C9 y
+  # D0..D9 son `{`, `A`..`I` y `}`, `J`..`R` en los tres code pages; un
+  # emisor que convierte el archivo a ASCII deja esos mismos caracteres.
+  @positivos "{ABCDEFGHI"
+  @negativos "}JKLMNOPQR"
+
+  @doc false
+  # La zona de cada dígito, para escribir: positivos y negativos.
+  @spec zonas() :: {String.t(), String.t()}
+  def zonas, do: {@positivos, @negativos}
 
   @spec valores() :: [atom()]
   def valores, do: @valores
@@ -36,6 +48,29 @@ defmodule AnchoFijo.Tipo.Signo do
          "declare signo: :final"}
     else
       {:ok, signo, resto}
+    end
+  end
+
+  def separar(texto, %Campo{signo: :sobreimpreso}) do
+    {cuerpo, ultimo} = String.split_at(texto, -1)
+
+    cond do
+      String.contains?(texto, ["-", "+"]) ->
+        {:error,
+         "el campo trae un signo explícito; si el formato lo escribe aparte de los dígitos, " <>
+           "declare signo: :inicial o :final"}
+
+      ultimo in ~w(0 1 2 3 4 5 6 7 8 9) ->
+        {:ok, 1, texto}
+
+      zona = zona(ultimo) ->
+        {signo, digito} = zona
+        {:ok, signo, cuerpo <> Integer.to_string(digito)}
+
+      true ->
+        {:error,
+         "el último carácter, #{inspect(ultimo)}, no es un dígito ni un signo sobreimpreso " <>
+           "({ y A-I positivos, } y J-R negativos)"}
     end
   end
 
@@ -82,6 +117,16 @@ defmodule AnchoFijo.Tipo.Signo do
 
   defp al_final?(texto), do: String.ends_with?(texto, ["-", "+"])
 
+  defp zona(<<caracter>>) do
+    case {:binary.match(@positivos, <<caracter>>), :binary.match(@negativos, <<caracter>>)} do
+      {{digito, 1}, _} -> {1, digito}
+      {_, {digito, 1}} -> {-1, digito}
+      _ninguna -> nil
+    end
+  end
+
+  defp zona(_otro), do: nil
+
   @spec error(Campo.t(), String.t(), String.t(), Campo.contexto()) :: AnchoFijo.Diagnostico.t()
   def error(%Campo{} = campo, texto, causa, contexto) do
     Tipo.diagnostico(campo, contexto,
@@ -93,4 +138,7 @@ defmodule AnchoFijo.Tipo.Signo do
 
   defp descripcion(:inicial), do: "el signo antes de los dígitos, como -1250"
   defp descripcion(:final), do: "el signo después de los dígitos, como 1250-"
+
+  defp descripcion(:sobreimpreso),
+    do: "el signo sobreimpreso en el último dígito, como 125{ (+1250) o 125} (-1250)"
 end

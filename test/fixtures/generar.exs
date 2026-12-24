@@ -391,3 +391,72 @@ trailer_de_arquivo =
 cnab = [header_de_arquivo] ++ lote_credito ++ lote_ted ++ [trailer_de_arquivo]
 Enum.each(cnab, &(byte_size(&1) == 240 or raise("un registro CNAB 240 mide #{byte_size(&1)}")))
 escribir.("cnab240_pagamentos.txt", Enum.map_join(cnab, "", &(&1 <> "\r\n")))
+
+# Un archivo de mainframe tal como sale, RECFM=F con LRECL=55 y sin
+# terminadores, en EBCDIC IBM 037. Cada registro es este copybook:
+#
+#   05 CUENTA   PIC X(10).
+#   05 TITULAR  PIC X(20).
+#   05 FECHA    PIC 9(8).                AAAAMMDD
+#   05 IMPORTE  PIC S9(9)V99 COMP-3.     6 bytes
+#   05 CUOTAS   PIC S9(3).               signo sobreimpreso
+#   05 SALDO    PIC S9(5)V99 COMP-3.     4 bytes; en blancos si no hay
+#   05 FILLER   PIC X(4).
+#
+# Los bytes se arman acá a mano, sin la librería: la tabla de abajo es la
+# de IBM 037 para lo que estos registros usan, y el empaquetado y el
+# sobreimpreso se calculan aparte. Así el fixture contrasta la
+# implementación en vez de repetirla.
+ebcdic = fn texto ->
+  for <<c::utf8 <- texto>>, into: <<>> do
+    case c do
+      ?\s -> <<0x40>>
+      c when c in ?0..?9 -> <<0xF0 + c - ?0>>
+      c when c in ?A..?I -> <<0xC1 + c - ?A>>
+      c when c in ?J..?R -> <<0xD1 + c - ?J>>
+      c when c in ?S..?Z -> <<0xE2 + c - ?S>>
+      ?É -> <<0x71>>
+      ?Í -> <<0x75>>
+      ?Ñ -> <<0x69>>
+      ?Ó -> <<0xEE>>
+    end
+  end
+end
+
+x = fn texto, largo -> ebcdic.(String.pad_trailing(texto, largo)) end
+
+comp3 = fn
+  nil, bytes ->
+    :binary.copy(<<0x40>>, bytes)
+
+  valor, bytes ->
+    digitos = valor |> abs() |> Integer.to_string() |> String.pad_leading(2 * bytes - 1, "0")
+    medios = for(<<d <- digitos>>, do: d - ?0) ++ [if(valor < 0, do: 0xD, else: 0xC)]
+    for [alto, bajo] <- Enum.chunk_every(medios, 2), into: <<>>, do: <<alto::4, bajo::4>>
+end
+
+zoned = fn valor, largo ->
+  digitos = valor |> abs() |> Integer.to_string() |> String.pad_leading(largo, "0")
+  {cuerpo, <<ultimo>>} = String.split_at(digitos, -1)
+  ebcdic.(cuerpo) <> <<if(valor < 0, do: 0xD0, else: 0xC0) + ultimo - ?0>>
+end
+
+movimiento = fn cuenta, titular, fecha, importe, cuotas, saldo ->
+  ebcdic.(cuenta) <>
+    x.(titular, 20) <>
+    ebcdic.(fecha) <>
+    comp3.(importe, 6) <> zoned.(cuotas, 3) <> comp3.(saldo, 4) <> x.("", 4)
+end
+
+mainframe = [
+  movimiento.("0001234567", "JOSÉ PEÑA", "20240115", 123_456_789, 12, -5_000_000),
+  movimiento.("0009876543", "MARÍA LÓPEZ", "20240116", -9_999, -3, nil),
+  movimiento.("0005550001", "ANA SOUZA", "20240131", 0, 0, 1)
+]
+
+Enum.each(
+  mainframe,
+  &(byte_size(&1) == 55 or raise("un registro de mainframe mide #{byte_size(&1)}"))
+)
+
+escribir.("mainframe_cp037.dat", IO.iodata_to_binary(mainframe))

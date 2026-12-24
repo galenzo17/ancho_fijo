@@ -146,6 +146,7 @@ defmodule AnchoFijo.Multiregistro do
   alias AnchoFijo.Parser
   alias AnchoFijo.Telemetria
   alias AnchoFijo.Tipo
+  alias AnchoFijo.Transcodificacion
   alias AnchoFijo.Traza
 
   @compile {:no_warn_undefined, Decimal}
@@ -157,8 +158,15 @@ defmodule AnchoFijo.Multiregistro do
   @type tipo :: atom()
   @type registro :: {tipo(), Parser.registro()}
 
+  @typedoc """
+  La definición de un tipo de registro, ya validada. `:valores` son los
+  códigos como se declararon; `:crudos`, los mismos como bytes de la línea,
+  que es contra lo que se compara el discriminador: iguales salvo en un
+  layout EBCDIC, donde `"01"` es `F0 F1`.
+  """
   @type definicion :: %{
           valores: [binary()],
+          crudos: [binary()],
           layout: Layout.t(),
           cantidad: cantidad(),
           ubicacion: ubicacion() | nil
@@ -361,6 +369,7 @@ defmodule AnchoFijo.Multiregistro do
         {:ok,
          %{
            valores: get(definicion, :valor),
+           crudos: [],
            layout: layout,
            cantidad: cantidad,
            ubicacion: get(definicion, :ubicacion)
@@ -482,7 +491,10 @@ defmodule AnchoFijo.Multiregistro do
         end
       end)
 
-    definiciones = Enum.reverse(definiciones)
+    definiciones =
+      definiciones
+      |> Enum.reverse()
+      |> Enum.map(fn {tipo, d} -> {tipo, %{d | crudos: crudos(d, discriminador)}} end)
 
     case diagnosticos ++ valores_repetidos(definiciones) do
       [] -> {:ok, Map.put(discriminador, :largo, largo), definiciones}
@@ -491,7 +503,26 @@ defmodule AnchoFijo.Multiregistro do
   end
 
   defp sin_valores(registros),
-    do: Enum.map(registros, fn {tipo, d} -> {tipo, %{d | valores: []}} end)
+    do: Enum.map(registros, fn {tipo, d} -> {tipo, %{d | valores: [], crudos: []}} end)
+
+  # El discriminador compara bytes de la línea cruda: el :valor en el
+  # encoding del campo que ocupa esas posiciones, o en el del layout. En los
+  # encodings que extienden ASCII un código ASCII son los mismos bytes; en
+  # EBCDIC no, y un valor que ya viene en bytes (no es UTF-8) se deja como
+  # está.
+  defp crudos(%{valores: valores, layout: layout}, %{posicion: posicion, largo: largo}) do
+    campo = Enum.find(layout.campos, &(&1.posicion == posicion and &1.largo == largo))
+    encoding = (campo && campo.encoding) || layout.encoding
+
+    Enum.map(valores, fn valor ->
+      with true <- Transcodificacion.ebcdic?(encoding) and String.valid?(valor),
+           {:ok, bytes} <- Transcodificacion.de_utf8(valor, encoding) do
+        bytes
+      else
+        _no_se_traduce -> valor
+      end
+    end)
+  end
 
   defp valores_de(tipo, %{valores: nil, layout: layout}, discriminador) do
     constante =
@@ -1113,7 +1144,7 @@ defmodule AnchoFijo.Multiregistro do
   def largo_de(linea, _layout), do: byte_size(linea)
 
   defp buscar_tipo(%__MODULE__{} = multi, valor, numero) do
-    case Enum.find(multi.registros, fn {_tipo, d} -> valor in d.valores end) do
+    case Enum.find(multi.registros, fn {_tipo, d} -> valor in d.crudos end) do
       {tipo, definicion} -> {:ok, tipo, definicion}
       nil -> {:error, [desconocido(multi, valor, numero)]}
     end

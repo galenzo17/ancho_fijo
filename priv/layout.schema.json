@@ -16,7 +16,7 @@
         "largo": { "type": "integer", "minimum": 1 },
         "tipo": {
           "type": "string",
-          "description": "texto (default), entero, decimal, fecha, hora, fecha_hora, rut, constante, relleno, o el nombre de un módulo que implemente AnchoFijo.Tipo"
+          "description": "texto (default), entero, decimal, empaquetado, fecha, hora, fecha_hora, rut, constante, relleno, grupo, variante, o el nombre de un módulo que implemente AnchoFijo.Tipo"
         },
         "opcional": { "type": "boolean" },
         "nulos": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "los textos con que el emisor dice 'sin valor': se leen como null y null se escribe como el primero" },
@@ -24,14 +24,15 @@
         "trim": { "enum": ["ambos", "izquierda", "derecha", false] },
         "relleno": { "type": "string", "minLength": 1, "maxLength": 1 },
         "sensible": { "type": "boolean" },
-        "encoding": { "enum": ["utf8", "latin1", "cp1252"] },
+        "encoding": { "enum": ["utf8", "latin1", "cp1252", "cp037", "cp1047", "cp500"] },
         "descripcion": { "type": "string" },
         "ejemplo": { "type": "string" },
         "precision": { "type": "integer", "minimum": 0 },
         "separador": { "enum": ["implicito", "punto", "coma"] },
         "moneda": { "type": "string", "description": "código ISO 4217 en minúsculas, por ejemplo clp o usd" },
         "como": { "enum": ["decimal"] },
-        "signo": { "enum": ["inicial", "final"] },
+        "signo": { "enum": ["inicial", "final", "sobreimpreso"] },
+        "sin_signo": { "type": "boolean", "description": "en un empaquetado, un PIC 9 COMP-3: escribe el signo F y no admite negativos" },
         "formato": { "type": "string", "description": "un nombre (aaaammdd, ddmmaa, hhmmss, aaaammddhhmmss...) o un patrón (DD/MM/AAAA)" },
         "pivote": { "type": "integer", "minimum": 1 },
         "dv": { "enum": ["validar", "no_validar", "ausente"] },
@@ -80,7 +81,7 @@
       "properties": {
         "version": { "$ref": "#/definitions/version" },
         "nombre": { "type": ["string", "null"] },
-        "encoding": { "enum": ["utf8", "latin1", "cp1252"] },
+        "encoding": { "enum": ["utf8", "latin1", "cp1252", "cp037", "cp1047", "cp500"] },
         "unidad": { "enum": ["bytes", "caracteres"] },
         "relleno_final": { "enum": ["estricto", "tolerar"] },
         "largo": { "type": "integer", "minimum": 1 },

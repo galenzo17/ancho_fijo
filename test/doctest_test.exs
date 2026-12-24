@@ -16,4 +16,5 @@ defmodule AnchoFijo.DoctestTest do
   doctest AnchoFijo.Rut
   doctest AnchoFijo.Transcodificacion
   doctest AnchoFijo.Traza
+  doctest AnchoFijo.Tipo.Empaquetado
 end

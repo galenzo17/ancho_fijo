@@ -24,12 +24,13 @@ defmodule AnchoFijo.Campo do
     * `:largo` — entero positivo, obligatorio.
     * `:posicion` — entero positivo, 1-based. Si se omite, `AnchoFijo.Layout`
       la calcula encadenando el campo anterior.
-    * `:tipo` — `:texto` (default), `:entero`, `:decimal`, `:fecha`,
-      `:hora`, `:fecha_hora`, `:rut`, `:constante`, `:relleno`, o un módulo
+    * `:tipo` — `:texto` (default), `:entero`, `:decimal`, `:empaquetado`,
+      `:fecha`, `:hora`, `:fecha_hora`, `:rut`, `:constante`, `:relleno`, o un módulo
       que implemente `AnchoFijo.Tipo` para un tipo propio. Las opciones
       propias de ese tipo quedan en `:opciones`.
-    * `:opcional` — si es `true`, un campo en blanco (o en ceros, para fechas)
-      se lee como `nil` en vez de producir un diagnóstico. Default `false`.
+    * `:opcional` — si es `true`, un campo en blanco (o en ceros, para fechas;
+      en blancos o en low-values, `0x00`, para `:empaquetado`) se lee como
+      `nil` en vez de producir un diagnóstico. Default `false`.
     * `:nulos` — los textos con que el emisor dice "sin valor" en este
       campo: `["99999999"]` en un vencimiento, `["0001-01-01"]` en una
       fecha que nunca ocurrió. Al leer, si el campo sin su relleno es uno de
@@ -48,8 +49,8 @@ defmodule AnchoFijo.Campo do
       aplica a `:texto`; los tipos numéricos y de fecha siempre recortan
       espacios porque el relleno no es parte del dato.
     * `:relleno` — carácter de relleno a recortar en `:texto`. Default `" "`.
-    * `:encoding` — `:utf8`, `:latin1` o `:cp1252` para este campo, por encima del
-      `:encoding` del layout. Para los archivos que mezclan: offsets en bytes
+    * `:encoding` — `:utf8`, `:latin1`, `:cp1252`, `:cp037`, `:cp1047` o
+      `:cp500` para este campo, por encima del `:encoding` del layout. Para los archivos que mezclan: offsets en bytes
       y latin-1 en todo, salvo el campo de texto libre que viene en UTF-8.
       Solo con `unidad: :bytes`; con `:caracteres` la línea se decodifica
       entera antes de cortar los campos.
@@ -63,7 +64,8 @@ defmodule AnchoFijo.Campo do
       sin equivalente es un diagnóstico `:encoding`. Default `false`; al leer
       no cambia nada. Ver `AnchoFijo.Transcodificacion.transliterar/1`.
     * `:precision` — obligatorio en `:decimal`. Cantidad de decimales que el
-      formato declara.
+      formato declara. En `:empaquetado` es opcional: con ella el valor es
+      `{unidades, precision}`, sin ella un entero.
     * `:separador` — en `:decimal`: `:implicito` (default), `:punto` o `:coma`.
     * `:moneda` — en `:decimal`: código ISO 4217 como átomo (`:clp`, `:usd`).
       El valor pasa a ser un `AnchoFijo.Monto` y la `:precision` se toma de
@@ -72,9 +74,17 @@ defmodule AnchoFijo.Campo do
       la tupla (o del `Monto`); requiere la librería `Decimal`. Ver
       `AnchoFijo.Tipo.Decimal`. El layout lo fija para todos con
       `decimales_como: :decimal`.
-    * `:signo` — en `:entero` y `:decimal`: `:inicial` (default) o `:final`.
-      Con `:final` el signo va después de los dígitos, `0125000-`, como en los
-      formatos heredados de mainframe.
+    * `:signo` — en `:entero` y `:decimal`: `:inicial` (default), `:final` o
+      `:sobreimpreso`. Con `:final` el signo va después de los dígitos,
+      `0125000-`, como en los formatos heredados de mainframe. Con
+      `:sobreimpreso` (el *zoned decimal* de COBOL, `PIC S9 DISPLAY`) el
+      signo no ocupa posición: va en la zona del último dígito, que se lee
+      `{` y `A` a `I` para +0 a +9, y `}` y `J` a `R` para -0 a -9; `01250}`
+      es -12500. Un último dígito sin zona es positivo.
+    * `:sin_signo` — en `:empaquetado`: `true` para un `PIC 9 COMP-3`, que
+      escribe el medio byte de signo `F` y no admite negativos. Default
+      `false`: `C` para los positivos y `D` para los negativos. Al leer se
+      aceptan todos.
     * `:formato` — obligatorio en `:fecha`, `:hora` y `:fecha_hora`: un
       nombre (`:aaaammdd`, `:ddmmaa`, `:hhmmss`, `:aaaammddhhmmss`...) o un
       patrón (`"DD/MM/AAAA"`). Ver `AnchoFijo.Tipo.Fecha`.
@@ -123,6 +133,7 @@ defmodule AnchoFijo.Campo do
   | `:texto` | `String.t()` ya transcodificado a UTF-8 |
   | `:entero` | `integer()` |
   | `:decimal` | `{unidades, precision}`, p. ej. `{123456, 2}` para `1234.56`; con `:moneda`, un `AnchoFijo.Monto`; con `como: :decimal`, un `%Decimal{}` |
+  | `:empaquetado` | `integer()`, o `{unidades, precision}` con `:precision`: el COMP-3 de COBOL, dos dígitos por byte. Ver `AnchoFijo.Tipo.Empaquetado` |
   | `:fecha` | `Date.t()` |
   | `:hora` | `Time.t()` |
   | `:fecha_hora` | `NaiveDateTime.t()` |
@@ -187,12 +198,14 @@ defmodule AnchoFijo.Campo do
     variantes: nil
   ]
   @trims [:ambos, :izquierda, :derecha, false, true]
+  @encodings Transcodificacion.encodings()
 
   @typedoc "Un átomo de los tipos internos o un módulo que implementa `AnchoFijo.Tipo`."
   @type tipo ::
           :texto
           | :entero
           | :decimal
+          | :empaquetado
           | :fecha
           | :hora
           | :fecha_hora
@@ -220,7 +233,7 @@ defmodule AnchoFijo.Campo do
           opcional: boolean(),
           trim: :ambos | :izquierda | :derecha | false,
           relleno: String.t(),
-          encoding: :utf8 | :latin1 | :cp1252 | nil,
+          encoding: Transcodificacion.encoding() | nil,
           descripcion: String.t() | nil,
           ejemplo: String.t() | nil,
           reglas: Reglas.t(),
@@ -231,7 +244,7 @@ defmodule AnchoFijo.Campo do
           separador: :implicito | :punto | :coma,
           moneda: Monto.moneda() | nil,
           como: atom() | nil,
-          signo: :inicial | :final,
+          signo: :inicial | :final | :sobreimpreso,
           formato: atom() | String.t() | nil,
           pivote: pos_integer() | nil,
           dv: Rut.dv(),
@@ -283,7 +296,7 @@ defmodule AnchoFijo.Campo do
   """
   @type contexto :: %{
           optional(:unidad) => :bytes | :caracteres,
-          optional(:encoding) => :utf8 | :latin1 | :cp1252,
+          optional(:encoding) => Transcodificacion.encoding(),
           optional(:linea) => pos_integer() | nil,
           optional(:truncar) => boolean()
         }
@@ -884,14 +897,14 @@ defmodule AnchoFijo.Campo do
   end
 
   defp validar_encoding(%__MODULE__{encoding: encoding})
-       when encoding in [nil, :utf8, :latin1, :cp1252],
+       when is_nil(encoding) or encoding in @encodings,
        do: []
 
   defp validar_encoding(%__MODULE__{nombre: nombre, encoding: encoding}) do
     [
       falla(
         nombre,
-        ":encoding :utf8, :latin1 o :cp1252, o ninguno para usar el del layout",
+        ":encoding en #{inspect(@encodings)}, o ninguno para usar el del layout",
         encoding,
         nil
       )
@@ -1071,12 +1084,28 @@ defmodule AnchoFijo.Campo do
 
   defp decodificar(_campo, crudo, :caracteres, _contexto), do: {:ok, crudo}
 
-  # El parser marca `linea_ascii: true` cuando la línea entera es ASCII
-  # imprimible: el tramo es válido en cualquier encoding y no hay nada que
-  # transcodificar ni revisar.
-  defp decodificar(_campo, crudo, :bytes, %{linea_ascii: true}), do: {:ok, crudo}
+  # Un campo empaquetado son bytes y así llegan al tipo. En blanco (espacios
+  # ASCII o EBCDIC, o low-values) es "", como un campo de texto vacío: ningún
+  # COMP-3 válido es todo 0x20, 0x40 o 0x00, porque el último medio byte es
+  # el signo.
+  defp decodificar(%__MODULE__{modulo: Tipo.Empaquetado}, crudo, :bytes, _contexto) do
+    if Tipo.Empaquetado.en_blanco?(crudo), do: {:ok, ""}, else: {:ok, crudo}
+  end
 
-  defp decodificar(%__MODULE__{} = campo, crudo, :bytes, contexto) do
+  # El parser marca `linea_ascii: true` cuando la línea entera es ASCII
+  # imprimible: el tramo es válido en cualquier encoding que extienda ASCII y
+  # no hay nada que transcodificar ni revisar. En EBCDIC no: ahí 0x40 es el
+  # espacio, no la arroba.
+  defp decodificar(%__MODULE__{} = campo, crudo, :bytes, %{linea_ascii: true} = contexto) do
+    if Transcodificacion.ebcdic?(Map.get(contexto, :encoding, :utf8)),
+      do: transcodificar(campo, crudo, contexto),
+      else: {:ok, crudo}
+  end
+
+  defp decodificar(%__MODULE__{} = campo, crudo, :bytes, contexto),
+    do: transcodificar(campo, crudo, contexto)
+
+  defp transcodificar(%__MODULE__{} = campo, crudo, contexto) do
     encoding = Map.get(contexto, :encoding, :utf8)
 
     case Transcodificacion.a_utf8(crudo, encoding) do
@@ -1109,6 +1138,9 @@ defmodule AnchoFijo.Campo do
 
   # Un literal se compara entero: el tipo decide qué relleno final no cuenta.
   defp limpiar(texto, %__MODULE__{modulo: Tipo.Constante}), do: texto
+
+  # Los bytes de un empaquetado no son texto: no hay relleno que recortar.
+  defp limpiar(bytes, %__MODULE__{modulo: Tipo.Empaquetado}), do: bytes
 
   # En los tipos no textuales el relleno nunca es dato: un monto viene con
   # ceros o espacios a la izquierda según el humor del sistema emisor.
@@ -1244,6 +1276,13 @@ defmodule AnchoFijo.Campo do
       when is_integer(unidades),
       do: Tipo.Decimal.valor(unidades, campo)
 
+  def canonico(%__MODULE__{modulo: Tipo.Empaquetado} = campo, valor) do
+    case Tipo.Empaquetado.a_unidades(valor, campo) do
+      {:ok, unidades} -> Tipo.Empaquetado.valor(unidades, campo)
+      {:error, _causa} -> valor
+    end
+  end
+
   def canonico(%__MODULE__{modulo: Tipo.Texto, transliterar: true} = campo, valor)
       when is_binary(valor) do
     case Transcodificacion.transliterar(valor) do
@@ -1377,6 +1416,27 @@ defmodule AnchoFijo.Campo do
       fn -> "un entero de hasta #{campo.largo} dígitos" end,
       contexto
     )
+  end
+
+  # Un empaquetado sale como los bytes del archivo, marcados para que
+  # `codificar/3` no los trate como texto.
+  defp representar(%__MODULE__{modulo: Tipo.Empaquetado} = campo, valor, contexto) do
+    sin_signo? = Map.get(campo.opciones, :sin_signo, false)
+
+    with {:ok, unidades} <- Tipo.Empaquetado.a_unidades(valor, campo),
+         {:ok, bytes} <- Tipo.Empaquetado.empaquetar(unidades, campo.largo, sin_signo?) do
+      {:ok, {:empaquetado, bytes}, []}
+    else
+      {:error, causa} ->
+        {:error,
+         diagnostico(campo, contexto,
+           esperado:
+             "un valor de hasta #{Tipo.Empaquetado.digitos(campo.largo)} dígitos para " <>
+               "#{campo.largo} bytes empaquetados",
+           recibido: inspect(valor),
+           causa_probable: causa
+         )}
+    end
   end
 
   # Un `%Decimal{}`, un entero en unidades enteras o un string numérico se
@@ -1599,6 +1659,35 @@ defmodule AnchoFijo.Campo do
   # Los dígitos son ASCII: se miden en bytes y se completan con ceros sin
   # pasar por grafemas. La descripción de lo esperado se arma solo si no
   # cabe, que es cuando se lee.
+  #
+  # Sobreimpreso, el signo no ocupa posición: va en la zona del último
+  # dígito, `C` para los positivos y `D` para los negativos, como escribe
+  # COBOL un `PIC S9 DISPLAY`.
+  defp con_signo(%__MODULE__{signo: :sobreimpreso} = campo, valor, digitos, esperado, contexto) do
+    ancho = byte_size(digitos)
+
+    if ancho > campo.largo do
+      {:error, no_cabe(campo, valor, ancho, esperado.(), contexto)}
+    else
+      rellenado = :binary.copy("0", campo.largo - ancho) <> digitos
+      {cuerpo, <<ultimo>>} = String.split_at(rellenado, -1)
+      {positivos, negativos} = Tipo.Signo.zonas()
+      zonas = if valor < 0, do: negativos, else: positivos
+
+      if ultimo in ?0..?9,
+        do: {:ok, cuerpo <> binary_part(zonas, ultimo - ?0, 1), []},
+        else:
+          {:error,
+           diagnostico(campo, contexto,
+             esperado: esperado.(),
+             recibido: inspect(valor),
+             causa_probable:
+               "con signo: :sobreimpreso el campo tiene que terminar en un dígito, y con " <>
+                 "un separador y precisión 0 termina en el separador"
+           )}
+    end
+  end
+
   defp con_signo(%__MODULE__{} = campo, valor, digitos, esperado, contexto) do
     ancho_signo = if valor < 0, do: 1, else: 0
     disponible = campo.largo - ancho_signo
@@ -1672,10 +1761,9 @@ defmodule AnchoFijo.Campo do
   # posiciones.
   defp describir_ancho(valor, contexto) when is_binary(valor) do
     bytes =
-      case Map.get(contexto, :encoding, :utf8) do
-        un_byte when un_byte in [:latin1, :cp1252] -> String.length(valor)
-        _utf8 -> byte_size(valor)
-      end
+      if Transcodificacion.un_byte?(Map.get(contexto, :encoding, :utf8)),
+        do: String.length(valor),
+        else: byte_size(valor)
 
     caracteres = String.length(valor)
 
@@ -1705,19 +1793,17 @@ defmodule AnchoFijo.Campo do
   defp medir(texto, %{unidad: :caracteres}), do: String.length(texto)
 
   defp medir(texto, contexto) do
-    case Map.get(contexto, :encoding, :utf8) do
-      un_byte when un_byte in [:latin1, :cp1252] -> String.length(texto)
-      _utf8 -> byte_size(texto)
-    end
+    if Transcodificacion.un_byte?(Map.get(contexto, :encoding, :utf8)),
+      do: String.length(texto),
+      else: byte_size(texto)
   end
 
   defp recortar(texto, largo, %{unidad: :caracteres}), do: String.slice(texto, 0, largo)
 
   defp recortar(texto, largo, contexto) do
-    case Map.get(contexto, :encoding, :utf8) do
-      un_byte when un_byte in [:latin1, :cp1252] -> String.slice(texto, 0, largo)
-      _utf8 -> recortar_bytes(texto, largo)
-    end
+    if Transcodificacion.un_byte?(Map.get(contexto, :encoding, :utf8)),
+      do: String.slice(texto, 0, largo),
+      else: recortar_bytes(texto, largo)
   end
 
   # Nunca a la mitad de un carácter multibyte: se recorta por grafemas hasta
@@ -1734,11 +1820,14 @@ defmodule AnchoFijo.Campo do
     recortado <> String.duplicate(" ", largo - byte_size(recortado))
   end
 
-  # Latin-1 cubre los puntos de código hasta 255 y Windows-1252 esos más 27;
-  # el primero que no cabe se reporta con su posición, que es lo que hace
-  # falta para corregir el dato.
+  # Un empaquetado ya son los bytes del archivo.
+  defp codificar(%__MODULE__{}, {:empaquetado, bytes}, _contexto), do: {:ok, bytes}
+
+  # Latin-1 y los EBCDIC cubren los puntos de código hasta 255, y
+  # Windows-1252 esos más 27; el primero que no cabe se reporta con su
+  # posición, que es lo que hace falta para corregir el dato.
   defp codificar(%__MODULE__{} = campo, texto, %{encoding: encoding} = contexto)
-       when encoding in [:latin1, :cp1252] do
+       when encoding != :utf8 do
     case Transcodificacion.de_utf8(texto, encoding) do
       {:ok, bytes} ->
         {:ok, bytes}
@@ -1751,15 +1840,12 @@ defmodule AnchoFijo.Campo do
            recibido: "#{inspect(caracter)} en la posición #{posicion} del valor",
            causa_probable:
              "el layout declara encoding: #{inspect(encoding)} y el valor trae un carácter " <>
-               "que #{nombre_encoding(encoding)} no tiene"
+               "que #{Transcodificacion.nombre(encoding)} no tiene"
          )}
     end
   end
 
   defp codificar(%__MODULE__{}, texto, _contexto), do: {:ok, texto}
-
-  defp nombre_encoding(:latin1), do: "latin-1"
-  defp nombre_encoding(:cp1252), do: "Windows-1252"
 
   defp no_cabe(%__MODULE__{} = campo, valor, ancho, esperado, contexto) do
     diagnostico(campo, contexto,

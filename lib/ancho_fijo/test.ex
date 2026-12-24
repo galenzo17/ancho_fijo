@@ -108,6 +108,11 @@ defmodule AnchoFijo.Test do
   diagnósticos. Devuelve el contenido escrito. Con un multiregistro, los
   controles que el trailer no trae salen calculados, y lo que se compara es
   lo leído contra lo leído de nuevo.
+
+  Las `opts` son las de `AnchoFijo.escribir/3`. Con `terminador: :ninguno`
+  la lectura también corta por el largo del registro, como un archivo
+  `RECFM=F`: sin eso, un último byte 0x0D de un empaquetado se leería como
+  un CR.
   """
   @spec assert_round_trip(
           Layout.t() | Multiregistro.t() | Enumerable.t(),
@@ -126,7 +131,9 @@ defmodule AnchoFijo.Test do
           fallar("no se pudo escribir", registros: registros, diagnosticos: diagnosticos)
       end
 
-    case AnchoFijo.parsear(layout, contenido) do
+    lectura = if opts[:terminador] == :ninguno, do: [terminador: :ninguno], else: []
+
+    case AnchoFijo.parsear(layout, contenido, lectura) do
       {:ok, ^registros, []} ->
         contenido
 

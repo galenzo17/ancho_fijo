@@ -94,8 +94,9 @@ defmodule AnchoFijo.Parser do
       diagnóstico de largo; un resto que es solo un salto de línea se
       descarta con `omitir_vacias`. Necesita que el registro mida siempre
       lo mismo en bytes: `unidad: :bytes`, o `:caracteres` con un encoding
-      de un byte por carácter (`:latin1`, `:cp1252`). Ver "Registros sin
-      terminador" más abajo.
+      de un byte por carácter (todos menos `:utf8`). Es lo que trae un
+      archivo `RECFM=F` de mainframe, con `encoding: :cp037`. Ver
+      "Registros sin terminador" más abajo.
 
   Una opción que no existe o un valor de otro tipo es un `ArgumentError`:
   es un error del programa, no del archivo, y no se reporta como diagnóstico.
@@ -543,7 +544,7 @@ defmodule AnchoFijo.Parser do
   defp largo_en_bytes!(%Layout{unidad: :bytes, largo: largo}), do: largo
 
   defp largo_en_bytes!(%Layout{unidad: :caracteres, encoding: encoding, largo: largo})
-       when encoding in [:latin1, :cp1252],
+       when encoding != :utf8,
        do: largo
 
   defp largo_en_bytes!(%Layout{}) do

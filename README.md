@@ -83,8 +83,8 @@ Y las marcas que Windows y los mainframes dejan en el archivo, que no son datos
 y que un diagnóstico de largo culparía de otra cosa: el BOM UTF-8 que dejan
 Notepad y Excel (`reporte.bom == :utf8`; `bom: :ignorar` en `parsear/3` lo
 salta con una advertencia), un archivo UTF-16 o EBCDIC
-(`encoding_probable: :utf16 | :ebcdic`, con el `iconv` que lo convierte en la
-observación), y el `0x1A` final de DOS (`marca_final_dos?`; `parsear/3` lo
+(`encoding_probable: :utf16 | :ebcdic`, y la observación dice qué hacer: el
+`iconv` que convierte un UTF-16, el `encoding:` que lee un EBCDIC), y el `0x1A` final de DOS (`marca_final_dos?`; `parsear/3` lo
 omite con una advertencia). Los largos se cuentan sin ellas.
 
 Y si ya se tiene el layout que el anexo declara, se puede contrastar directo:
@@ -272,7 +272,7 @@ AnchoFijo.parsear(layout, "CLP001234USD000567", terminador: :ninguno)
 ```
 
 Un `\r` o un `\n` dentro de un registro es un dato. Necesita un largo fijo
-en bytes (`unidad: :bytes`, o `:caracteres` con `:latin1` o `:cp1252`); en
+en bytes (`unidad: :bytes`, o `:caracteres` con un encoding de un byte); en
 un `Multiregistro`, todos los tipos tienen que medir lo mismo.
 
 ### Escribir con el mismo layout
@@ -643,6 +643,7 @@ archivo vigente es delimitado por punto y coma, no de ancho fijo.
 | `:rut` | `String.t()` canónico, `"12345678-5"`; solo el cuerpo con `dv: :ausente` | `:dv`, `:opcional` |
 | `:constante` | el literal declarado en `:valor`, verificado contra la línea | `:valor` (obligatorio), `:relleno` |
 | `:relleno` | nada: el campo no aparece en el registro | `:relleno` |
+| `:empaquetado` | `integer()`; con `:precision`, `{unidades, precision}` | `:precision`, `:sin_signo`, `:opcional` |
 
 Cualquier campo de dato acepta además `:por_defecto`: el valor que
 `escribir/3` pone cuando el registro no lo trae. Sirve para los contadores en
@@ -675,7 +676,8 @@ moneda y devuelve un diagnóstico si no; `total/1`, `formatear/2` y
 mainframe escriben el signo después de los dígitos, `0125000-`, y para leerlos
 se declara `signo: :final`. Un signo donde el layout no lo espera no es un
 "carácter no numérico": el diagnóstico dice que el signo está en el otro
-extremo y qué declarar. El *overpunch* EBCDIC (`12K` por -123) queda fuera.
+extremo y qué declarar. El signo sobreimpreso de COBOL (`12L` por -123) es
+`signo: :sobreimpreso`; ver [Archivos de mainframe](#archivos-de-mainframe-ebcdic-comp-3-y-signo-sobreimpreso).
 
 `:rut` normaliza lo que llegue —`12.345.678-5`, `123456785`, `0000123456785`,
 con `k` o `K`— a `"12345678-5"` y valida el dígito verificador por módulo 11.
@@ -963,6 +965,67 @@ Al revés, para el banco que rechaza el archivo por una `Ñ`:
 medido y rellenado en ASCII. Un carácter sin equivalente (`€`) es un
 diagnóstico, no un `?`.
 
+## Archivos de mainframe: EBCDIC, COMP-3 y signo sobreimpreso
+
+Un archivo que sale de un mainframe sin convertir viene en EBCDIC, con los
+registros de largo fijo uno tras otro (`RECFM=F`) y montos que no son texto:
+empaquetados (`COMP-3`, dos dígitos por byte y el signo en el último medio
+byte) o con el signo sobreimpreso en el último dígito (`PIC S9`). Convertirlo
+antes con `iconv` destruye los empaquetados, porque sus bytes no son
+caracteres. Por eso se lee tal cual, declarando el code page:
+
+```elixir
+layout =
+  AnchoFijo.Layout.nuevo!(
+    encoding: :cp037,
+    campos: [
+      [nombre: :cuenta, largo: 10],
+      [nombre: :titular, largo: 20],
+      [nombre: :fecha, largo: 8, tipo: :fecha, formato: :aaaammdd],
+      [nombre: :importe, largo: 6, tipo: :empaquetado, precision: 2],
+      [nombre: :cuotas, largo: 3, tipo: :entero, signo: :sobreimpreso],
+      [nombre: :saldo, largo: 4, tipo: :empaquetado, precision: 2, opcional: true],
+      [nombre: :filler, largo: 4, tipo: :relleno]
+    ]
+  )
+
+AnchoFijo.parsear(layout, "movimientos.dat", terminador: :ninguno)
+# {:ok,
+#  [
+#    %{cuenta: "0001234567", titular: "JOSÉ PEÑA", fecha: ~D[2024-01-15],
+#      importe: {123456789, 2}, cuotas: 12, saldo: {-5000000, 2}},
+#    ...
+#  ], []}
+```
+
+`:cp037` es el EBCDIC de Estados Unidos y Canadá, el más común; `:cp1047`,
+el de los servicios Unix de z/OS, y `:cp500`, el internacional. Los tres
+tienen las letras, los dígitos, los acentos y la `ñ` en el mismo lugar, y
+difieren en media docena de signos, entre ellos los corchetes, `!`, `^` y
+`|`. Un carácter de control en un campo de texto es un diagnóstico que
+pregunta si el campo no es en realidad un empaquetado.
+
+`:empaquetado` lee `PIC S9(n) COMP-3`: un campo de `largo` bytes trae
+`2 * largo - 1` dígitos. Sin `:precision` es un entero; con ella,
+`{unidades, precision}` como un `:decimal` (`PIC S9(9)V99 COMP-3` son seis
+bytes con `precision: 2`). Escribe el signo C o D; `sin_signo: true`, para un
+`PIC 9(n) COMP-3`, escribe F y no admite negativos. Un campo en blancos o en
+`LOW-VALUES` es vacío, `nil` si es opcional, y el diagnóstico de un
+empaquetado roto muestra los bytes en hexadecimal y dice qué medio byte
+falla.
+
+`signo: :sobreimpreso`, en un `:entero` o un `:decimal`, es el *zoned
+decimal* con signo: el último dígito lleva el signo en su zona, `{` y `A`–`I`
+para +0 a +9, `}` y `J`–`R` para −0 a −9 (`0125}` es −1250). El signo no
+ocupa una posición, y funciona igual en un archivo ASCII, donde estos campos
+llegan así cuando el resto ya se convirtió.
+
+Sin terminador (`terminador: :ninguno`) se corta cada `largo` bytes, y un
+0x0D dentro de un empaquetado es un dato. Un archivo que trae el salto de
+línea de EBCDIC se lee igual, declarando ese byte como un `:relleno` de largo
+1 al final del registro. `detectar/2` reconoce un archivo EBCDIC y
+`Detector.contrastar/2` avisa cuando el layout no lo declara.
+
 ## Diagnósticos para el usuario final y para una API
 
 El mensaje de un diagnóstico es para quien integra. Una pantalla de carga
@@ -1186,7 +1249,7 @@ revisó.
 se asumió para llegar a él. Un error, en cambio, no deja registro: no hay valor
 que entregar.
 
-**Se rechazan los caracteres de control en los tres encodings.** El rango
+**Se rechazan los caracteres de control en todos los encodings.** El rango
 0x80–0x9F es control en latin-1 pero trae comillas y guiones en Windows-1252.
 Encontrarlo en un layout latin-1 es la señal más confiable de que el archivo es
 cp1252, y el diagnóstico lo dice (y dice qué declarar) en vez de devolver basura
@@ -1195,13 +1258,16 @@ silenciosa. En cp1252 los cinco bytes que Windows no define (0x81, 0x8D, 0x8F,
 control legítimo —no existe en ancho fijo bancario, pero podría existir—
 necesitaría otra estrategia.
 
-**Tres encodings y nada más: `:utf8`, `:latin1` y `:cp1252`.** Windows-1252 no
-es "un codepage más": es latin-1 más 27 caracteres (el euro, las comillas
-tipográficas, los guiones largos), es lo que exportan Excel y Notepad en toda
-la región, y es el archivo con el que empieza este README. Agregar una tabla de
+**Seis encodings y nada más: `:utf8`, `:latin1`, `:cp1252` y tres EBCDIC.**
+Windows-1252 no es "un codepage más": es latin-1 más 27 caracteres (el euro,
+las comillas tipográficas, los guiones largos), es lo que exportan Excel y
+Notepad en toda la región, y es el archivo con el que empieza este README.
+EBCDIC está porque no tiene la salida de los demás: un archivo de mainframe
+trae empaquetados, y un `iconv` previo los destruye; las tres tablas son las
+de IBM (`:cp037`, `:cp1047`, `:cp500`). Agregar una tabla de
 transcodificación por cada otro codepage del mundo es cómo un paquete chico
-deja de estar terminado: para UTF-16, EBCDIC o cualquier otro, `detectar/2` lo
-nombra y la conversión previa es una línea de `iconv`.
+deja de estar terminado: para UTF-16 o cualquier otro, `detectar/2` lo nombra
+y la conversión previa es una línea de `iconv`.
 
 **Dos formas de fallar, y solo dos.** Un problema con los datos es un
 `AnchoFijo.Diagnostico`, como valor o dentro de `AnchoFijo.Error`. Un problema
@@ -1303,7 +1369,9 @@ mismo.
 | `sensible:` | sensitive (redacted in diagnostics) |
 | `transliterar:` | transliterate to ASCII when writing |
 | `encoding:`, `unidad:` | encoding; unit: `:bytes` or `:caracteres` (characters) |
-| `precision:`, `moneda:`, `separador:`, `signo:` | precision, currency, decimal separator (`:implicito`, `:punto`, `:coma`), sign (`:inicial` leading, `:final` trailing) |
+| `precision:`, `moneda:`, `separador:`, `signo:` | precision, currency, decimal separator (`:implicito`, `:punto`, `:coma`), sign (`:inicial` leading, `:final` trailing, `:sobreimpreso` overpunched) |
+| `sin_signo:` | unsigned: a `PIC 9 COMP-3`, sign F |
+| `encoding: :cp037`, `:cp1047`, `:cp500` | EBCDIC code pages (IBM 037, 1047, 500) |
 | `como: :decimal`, `decimales_como: :decimal` | read and write `%Decimal{}` |
 | `formato:`, `pivote:` | date/time format, pivot year for two-digit years |
 | `dv:` | check digit of a RUT: `:validar`, `:no_validar`, `:ausente` (absent) |
@@ -1323,7 +1391,7 @@ mismo.
 | `traza:` | trace: attach `:__traza__` to each record |
 | `revelar:` | reveal redacted values |
 | `audiencia:`, `idioma:` | audience (`:desarrollador` developer, `:usuario` user), language (`:es`, `:en`) |
-| `:texto`, `:entero`, `:decimal`, `:fecha`, `:hora`, `:fecha_hora`, `:rut`, `:constante`, `:relleno`, `:grupo`, `:variante` | text, integer, decimal, date, time, datetime, RUT, constant, filler, group, variant |
+| `:texto`, `:entero`, `:decimal`, `:empaquetado`, `:fecha`, `:hora`, `:fecha_hora`, `:rut`, `:constante`, `:relleno`, `:grupo`, `:variante` | text, integer, decimal, packed decimal (COMP-3), date, time, datetime, RUT, constant, filler, group, variant |
 | `esperado`, `recibido`, `causa_probable` | expected, received, probable cause |
 | `gravedad`: `:error`, `:advertencia` | severity: error, warning |
 | `linea`, `campo`, `posicion`, `contenido` | line, field, position, content |

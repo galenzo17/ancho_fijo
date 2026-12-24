@@ -8,6 +8,7 @@ defmodule AnchoFijo.Anidados do
 
   alias AnchoFijo.Campo
   alias AnchoFijo.Diagnostico
+  alias AnchoFijo.Transcodificacion
 
   @type valores :: %{optional(atom()) => term()}
 
@@ -133,7 +134,7 @@ defmodule AnchoFijo.Anidados do
          {:ok, mapa} <- mapa_de_variante(campo, valor, contexto),
          {:ok, texto, advertencias} <-
            escribir_campos(campos, mapa, Atom.to_string(campo.nombre), contexto) do
-      {:ok, texto <> String.duplicate(" ", campo.largo - ancho_de(campos)), advertencias}
+      {:ok, texto <> espacios(campo.largo - ancho_de(campos), contexto), advertencias}
     end
   end
 
@@ -168,12 +169,16 @@ defmodule AnchoFijo.Anidados do
      ]}
   end
 
+  # Los huecos van en el encoding del layout: en EBCDIC el espacio es 0x40.
+  defp espacios(n, contexto),
+    do: Transcodificacion.espacios(n, Map.get(contexto, :encoding, :utf8))
+
   # Los campos internos se escriben como `Escritor.escribir_linea/4` escribe
   # los de un layout: cada uno en su posición relativa, huecos en blanco.
   defp escribir_campos(campos, mapa, ruta, contexto) do
     {segmentos, cursor, advertencias, errores} =
       Enum.reduce(campos, {[], 1, [], []}, fn sub, {segmentos, cursor, advertencias, errores} ->
-        hueco = String.duplicate(" ", sub.posicion - cursor)
+        hueco = espacios(sub.posicion - cursor, contexto)
 
         case Campo.formatear(sub, Map.get(mapa, sub.nombre), contexto) do
           {:ok, texto, nuevas} ->
@@ -187,7 +192,7 @@ defmodule AnchoFijo.Anidados do
 
     case errores do
       [] ->
-        relleno_final = String.duplicate(" ", ancho_de(campos) + 1 - cursor)
+        relleno_final = espacios(ancho_de(campos) + 1 - cursor, contexto)
         {:ok, IO.iodata_to_binary(Enum.reverse([relleno_final | segmentos])), advertencias}
 
       errores ->

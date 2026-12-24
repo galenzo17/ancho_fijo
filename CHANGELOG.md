@@ -40,6 +40,36 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   `lotes/1` arma cada lote con sus pagos. El número de inscripción es texto,
   así que lee el CNPJ alfanumérico (#139).
 
+- Archivos de mainframe tal como salen, sin `iconv` (#144):
+  - `encoding: :cp037`, `:cp1047` y `:cp500` (EBCDIC de IBM) en el layout y
+    por campo. Las tablas son las de ICU, contrastadas byte por byte con las
+    de Python. Un carácter de control en un campo de texto EBCDIC es un
+    diagnóstico que sugiere `tipo: :empaquetado`. Los huecos entre campos y
+    el relleno final se escriben con el espacio del encoding (0x40), y el
+    código de tipo de un `Multiregistro` se compara con la línea en su
+    encoding.
+  - `tipo: :empaquetado` (`COMP-3`): `2 * largo - 1` dígitos y el signo en
+    el último medio byte. C, A, E y F son positivos; D y B, negativos. Sin
+    `:precision` devuelve un entero, con ella `{unidades, precision}`, y
+    `sin_signo: true` escribe el signo F. Un campo en blancos o en
+    low-values es vacío. Pide `unidad: :bytes`, y el diagnóstico de un
+    empaquetado roto muestra los bytes en hexadecimal.
+  - `signo: :sobreimpreso` en `:entero` y `:decimal`: el *zoned decimal*
+    con el signo en la zona del último dígito (`{`, `A`–`I` positivos;
+    `}`, `J`–`R` negativos).
+  - La observación EBCDIC de `detectar/2` aconseja declarar el `encoding:`
+    en vez de `iconv`, y `Detector.contrastar/2` avisa cuando el layout no
+    es EBCDIC.
+  - Todo viaja en el JSON del layout (y en `priv/layout.schema.json`), en
+    `documentar/2` y en `Test.Generadores`.
+
+### Corregido
+
+- `Test.assert_round_trip/3` con `terminador: :ninguno` lee lo escrito con
+  esa misma opción. Antes leía en modo `:auto`: varios registros sin
+  terminador eran una sola línea, y un último byte 0x0D se descartaba como
+  un CR.
+
 ### Infraestructura
 
 - CI prueba también Elixir 1.20 con Erlang/OTP 29: compilación con warnings
