@@ -1273,7 +1273,7 @@ versions are supported, what counts as a breaking change, how long a series is
 maintained and how the package is published: all of it is in the Spanish
 README under "Mantenimiento, compatibilidad y soporte" and in
 [SECURITY.md](SECURITY.md). In short: `elixir: "~> 1.14"`, CI runs the full
-suite on Elixir 1.14 / OTP 25 through 1.20 / OTP 28, semantic versioning with
+suite on Elixir 1.14 / OTP 25 through 1.20 / OTP 29, semantic versioning with
 breaking changes under `### Cambiado — rompe compatibilidad` in the CHANGELOG
 while the version is `0.x`, the latest series is maintained plus six months of
 security fixes for the previous one, and releases are published only from CI

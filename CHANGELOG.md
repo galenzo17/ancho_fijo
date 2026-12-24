@@ -22,6 +22,14 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   leer. `detectar/2` con `layout:` lo sugiere cuando el archivo es una sola
   línea que mide un múltiplo del layout (#137).
 
+### Infraestructura
+
+- CI prueba también Elixir 1.20 con Erlang/OTP 29: compilación con warnings
+  como errores y la suite. Calidad, paquete, prompts y cobertura siguen en
+  OTP 28. La función `mixd` de `CONTRIBUTING.md` ya no usa el nombre de la
+  imagen, con su `:`, como directorio del caché, que `docker -v` leía como
+  separador (#140).
+
 ## [0.5.0] — 2026-12-19
 
 ### Cambiado — rompe compatibilidad

@@ -8,7 +8,7 @@ mantenedor usa; copiarlos alcanza.
 ## La suite en toda la matriz, con docker
 
 CI corre en Elixir 1.14 / OTP 25 (el mínimo que declara `mix.exs`) y en
-1.20 / OTP 28 (el más nuevo), además de 1.16 y 1.18. Cada versión nueva de
+1.20 con OTP 28 y con OTP 29 (el más nuevo), además de 1.16 y 1.18. Cada versión nueva de
 Elixir trae deprecaciones (1.20 marcó `binary-size(var)` sin pin y cambió
 el formateador), y conviene verlas en local antes que en CI. No hace falta
 instalar nada: las imágenes oficiales de docker traen cada versión.
@@ -21,8 +21,9 @@ archivos de root ni directorios que un `git add -A` metería en un commit:
 ```sh
 # mixd IMAGEN TAREA...   por ejemplo: mixd 1.20-otp-28 test
 mixd() {
-  imagen="elixir:$1"; shift
-  dir="${TMPDIR:-/tmp}/ancho_fijo-docker/$imagen"
+  imagen="elixir:$1"
+  dir="${TMPDIR:-/tmp}/ancho_fijo-docker/$1"   # sin el ":" de la imagen: -v lo leería como separador
+  shift
   mkdir -p "$dir/build" "$dir/deps" "$dir/home" "$dir/plts"
   docker run --rm --user "$(id -u)" -v "$PWD":/app -w /app \
     -v "$dir/build":/build -v "$dir/deps":/deps -v "$dir/home":/home/u \
@@ -96,7 +97,7 @@ Cinco jobs, en paralelo, sobre cada PR y sobre `main`:
 
 | Job | Qué corre |
 | --- | --- |
-| Elixir X / OTP Y (×4) | `compile --warnings-as-errors` y la suite en cada par de la matriz; en 1.20, con cobertura ≥ 90 % |
+| Elixir X / OTP Y (×5) | `compile --warnings-as-errors` y la suite en cada par de la matriz; en 1.20 / OTP 28, con cobertura ≥ 90 % |
 | Formato, credo y dialyzer | `format --check-formatted`, `credo --strict`, `hex.audit`, `deps.audit`, `dialyzer` |
 | Paquete de Hex y documentación | `compile --warnings-as-errors` en dev, `docs --warnings-as-errors`, `hex.build` y `verificar_paquete.sh` |
 | Registro de prompts | `prompts.verificar` |
