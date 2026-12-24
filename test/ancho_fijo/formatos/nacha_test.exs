@@ -187,4 +187,123 @@ defmodule AnchoFijo.Formatos.NachaTest do
              |> AnchoFijo.Campo.rango() == {22, 31}
     end
   end
+
+  describe "las descripciones de 2026" do
+    # El fixture con el primer lote (créditos, 220) o el segundo (débitos,
+    # 225) cambiado: clase, descripción y fecha efectiva.
+    defp con_lote(cual, cambios) do
+      {:ok, registros, []} = AnchoFijo.parsear(Formatos.nacha(), ruta("nacha_ppd.txt"))
+
+      {registros, _} =
+        Enum.map_reduce(registros, 0, fn
+          {:encabezado_de_lote, r}, ^cual ->
+            {{:encabezado_de_lote, Map.merge(r, cambios)}, cual + 1}
+
+          {:encabezado_de_lote, r}, n ->
+            {{:encabezado_de_lote, r}, n + 1}
+
+          otro, n ->
+            {otro, n}
+        end)
+
+      registros
+    end
+
+    defp avisos(registros) do
+      {[], advertencias} = registros |> Nacha.validar() |> Diagnostico.separar()
+      advertencias
+    end
+
+    @vigente %{effective_entry_date: "260320"}
+
+    test "un PPD de créditos que parece de sueldos y no dice PAYROLL es una advertencia en su encabezado" do
+      for descripcion <- [
+            "SUELDOS",
+            "SALARY",
+            "WAGES 0326",
+            "NOMINA",
+            "EMPPAYROLL",
+            "payroll",
+            " PAYROLL"
+          ] do
+        cambios = Map.put(@vigente, :company_entry_description, descripcion)
+
+        assert [%Diagnostico{tipo: :regla, linea: 2, campo: :company_entry_description} = d] =
+                 avisos(con_lote(0, cambios)),
+               "#{inspect(descripcion)} debía avisar"
+
+        assert d.esperado =~ "PAYROLL"
+        assert d.causa_probable =~ "20 de marzo de 2026"
+      end
+    end
+
+    test "PAYROLL en las primeras siete posiciones cumple, con o sin algo detrás" do
+      for descripcion <- ["PAYROLL", "PAYROLL 02", "PAYROLL424", "PAYROLLEMP"] do
+        assert avisos(con_lote(0, Map.put(@vigente, :company_entry_description, descripcion))) == []
+      end
+    end
+
+    test "antes del 20 de marzo de 2026, o sin pistas, o en débitos, no se avisa" do
+      assert avisos(
+               con_lote(0, %{company_entry_description: "SUELDOS", effective_entry_date: "260319"})
+             ) == []
+
+      assert avisos(con_lote(0, Map.put(@vigente, :company_entry_description, "REEMBOLSO"))) == []
+      assert avisos(con_lote(1, Map.put(@vigente, :company_entry_description, "SUELDOS"))) == []
+
+      assert avisos(
+               con_lote(
+                 0,
+                 Map.merge(@vigente, %{
+                   company_entry_description: "SUELDOS",
+                   standard_entry_class_code: "CCD"
+                 })
+               )
+             ) == []
+    end
+
+    test "una fecha efectiva ilegible no exime del aviso" do
+      assert [_] =
+               avisos(
+                 con_lote(0, %{company_entry_description: "SUELDOS", effective_entry_date: "      "})
+               )
+    end
+
+    test "un WEB de débitos que parece una compra y no dice PURCHASE es una advertencia" do
+      for descripcion <- [
+            "PURCH",
+            "ORDER 1234",
+            "COMPRA WEB",
+            "PURCHASES",
+            "ECOMMERCE",
+            "purchase",
+            " PURCHASE"
+          ],
+          clase <- ["WEB", "TEL"] do
+        cambios =
+          Map.merge(@vigente, %{
+            standard_entry_class_code: clase,
+            company_entry_description: descripcion
+          })
+
+        assert [%Diagnostico{tipo: :regla, linea: 8, campo: :company_entry_description} = d] =
+                 avisos(con_lote(1, cambios)),
+               "#{clase} #{inspect(descripcion)} debía avisar"
+
+        assert d.causa_probable =~ "lote #{clase} lleva débitos"
+      end
+    end
+
+    test "PURCHASE cumple; un servicio sin pistas o un WEB de créditos no avisan" do
+      web = Map.put(@vigente, :standard_entry_class_code, "WEB")
+      assert avisos(con_lote(1, Map.put(web, :company_entry_description, "PURCHASE"))) == []
+      assert avisos(con_lote(1, Map.put(web, :company_entry_description, "PURCHASE  "))) == []
+      assert avisos(con_lote(1, Map.put(web, :company_entry_description, "INTERNET"))) == []
+      assert avisos(con_lote(0, Map.put(web, :company_entry_description, "ORDER"))) == []
+    end
+
+    test "el catálogo cita la regla" do
+      assert Formatos.catalogo().nacha.fuente =~ "risk-management-topics-company-entry-descriptions"
+    end
+  end
 end

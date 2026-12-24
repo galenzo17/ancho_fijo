@@ -2,7 +2,10 @@ defmodule AnchoFijo.Formatos.Nacha do
   @fuente "Nacha Operating Rules & Guidelines, Appendix Three (ACH Record Format " <>
             "Specifications), ediciones 2021 en adelante; posiciones verificadas contra la " <>
             "guía pública de Nacha en https://achdevguide.nacha.org/ach-file-details, " <>
-            "consultada el 2026-10-16."
+            "consultada el 2026-10-16. Descripciones PAYROLL y PURCHASE: regla nueva de las " <>
+            "Nacha Operating Rules (Risk Management), vigente desde el 2026-03-20, según " <>
+            "https://www.nacha.org/rules/risk-management-topics-company-entry-descriptions, " <>
+            "consultada el 2026-12-24."
 
   @moduledoc """
   NACHA/ACH: el formato de transferencias de la red ACH de Estados Unidos.
@@ -40,11 +43,17 @@ defmodule AnchoFijo.Formatos.Nacha do
       y la cuenta de bloques (registros sobre diez, hacia arriba, sin contar
       el relleno);
     * la estructura de los lotes: un control sin encabezado, un encabezado
-      sin control, una entrada fuera de un lote.
+      sin control, una entrada fuera de un lote;
+    * las descripciones que Nacha exige desde el 20 de marzo de 2026 en el
+      `company_entry_description` del encabezado de lote: `PAYROLL` en las
+      primeras siete posiciones de los créditos PPD de remuneraciones, y
+      `PURCHASE` en los débitos WEB (o TEL) de compras de bienes en línea.
+      Ver "Las descripciones de 2026" más abajo.
 
   Cada desacuerdo es un `AnchoFijo.Diagnostico` de tipo `:control` o
   `:estructura`, con la línea del registro de control, el valor calculado,
-  el declarado y de qué se calculó. `lotes/1` arma la estructura anidada:
+  el declarado y de qué se calculó; una descripción que falta es una
+  advertencia de tipo `:regla`. `lotes/1` arma la estructura anidada:
   cada lote con su encabezado, sus entradas (cada una con sus addendas) y
   su control.
 
@@ -55,6 +64,30 @@ defmodule AnchoFijo.Formatos.Nacha do
   tienen otro layout y no están. Las fechas `YYMMDD` se leen como texto: el
   tipo `:fecha` lee ocho dígitos, y adivinar el siglo no es cosa del parser.
   Los montos vienen en centavos, `{unidades, 2}`.
+
+  ## Las descripciones de 2026
+
+  Desde el 20 de marzo de 2026, las Nacha Operating Rules exigen dos
+  descripciones estándar en el `company_entry_description` (posiciones 54 a
+  63 del encabezado de lote):
+
+    * `PAYROLL`, en las primeras siete posiciones, en los créditos PPD a
+      cuentas de consumidores por sueldos, salarios y compensaciones
+      similares (`PAYROLL 02` cumple). Pensiones, reembolsos y pagos a
+      proveedores no cuentan.
+    * `PURCHASE` en los débitos que un consumidor autoriza en línea (WEB, o
+      TEL con autorización permanente) por la compra de bienes. Los
+      servicios no cuentan.
+
+  El archivo no dice si un crédito PPD es un sueldo ni si un débito WEB es
+  la compra de un bien, así que esto no puede ser un error. `validar/1`
+  devuelve una advertencia de tipo `:regla` en el campo
+  `:company_entry_description`, con la línea del encabezado, cuando un lote
+  con fecha efectiva desde el 2026-03-20 tiene créditos PPD y una
+  descripción que parece de remuneraciones (`SALARY`, `WAGES`, `SUELDOS`,
+  `NOMINA`, `PAYROLL` fuera de lugar...), o débitos WEB o TEL y una
+  descripción que parece de compras (`PURCH`, `ORDER`, `COMPRA`...) sin ser
+  `PURCHASE`. Un lote anterior a la regla, o que no da pistas, no se toca.
   """
 
   alias AnchoFijo.Diagnostico
@@ -288,7 +321,9 @@ defmodule AnchoFijo.Formatos.Nacha do
 
   @doc """
   Verifica los controles propios de NACHA sobre los registros leídos y
-  devuelve los diagnósticos; una lista vacía es un archivo que cuadra.
+  devuelve los diagnósticos; una lista vacía es un archivo que cuadra. Las
+  descripciones de 2026 (ver arriba) son advertencias:
+  `AnchoFijo.Diagnostico.separar/1` las aparta de los errores.
 
   Recibe lo que devuelve `AnchoFijo.parsear/3` con `Formatos.nacha/1`, en
   el orden del archivo, con cada registro como `{tipo, mapa}` y una
@@ -302,7 +337,8 @@ defmodule AnchoFijo.Formatos.Nacha do
     Enum.concat([
       estructura(numerados),
       Enum.flat_map(lotes, &validar_lote/1),
-      validar_archivo(numerados, lotes)
+      validar_archivo(numerados, lotes),
+      Enum.flat_map(lotes, &descripcion_de_2026/1)
     ])
   end
 
@@ -311,7 +347,8 @@ defmodule AnchoFijo.Formatos.Nacha do
     numerados
     |> Enum.reduce({[], nil}, fn
       {{:encabezado_de_lote, r}, n}, {lotes, abierto} ->
-        {cerrar(lotes, abierto), %{encabezado: r, entradas: [], control: nil, linea: n}}
+        {cerrar(lotes, abierto),
+         %{encabezado: r, entradas: [], control: nil, linea: n, linea_encabezado: n}}
 
       {{:entrada, r}, _n}, {lotes, %{} = lote} ->
         {lotes, %{lote | entradas: [%{entrada: r, addendas: []} | lote.entradas]}}
@@ -508,6 +545,81 @@ defmodule AnchoFijo.Formatos.Nacha do
         ]
         |> Enum.reject(&is_nil/1)
     end
+  end
+
+  # ------------------------------------------------- descripciones de 2026
+
+  # La regla rige para las entradas desde el 20 de marzo de 2026. La fecha
+  # efectiva es YYMMDD, y en ACH el siglo es siempre 20: la comparación de
+  # textos alcanza. Una fecha que no son seis dígitos no exime del aviso.
+  @vigencia_descripciones "260320"
+
+  # Lo que sugiere una remuneración o una compra. No es la regla, es la
+  # pista: el archivo no dice para qué es un pago.
+  @remuneraciones ~w(PAYROLL PAYROL PAYRL SALAR WAGE SUELDO NOMINA NÓMINA REMUNER BONUS COMMISSION COMISION) ++
+                    ["PAY ROLL"]
+  @compras ~w(PURCH ORDER COMPRA ECOMM E-COMM CHECKOUT)
+
+  # Lo que cumple se compara tal cual (la regla escribe PAYROLL y PURCHASE,
+  # y los campos ACH van en mayúsculas); la pista se busca sin distinguir.
+  defp descripcion_de_2026(%{encabezado: encabezado} = lote) do
+    descripcion = to_string(encabezado.company_entry_description)
+
+    cond do
+      not vigente?(encabezado.effective_entry_date) -> []
+      falta_payroll?(lote, descripcion) -> [sin_descripcion(lote, :payroll)]
+      falta_purchase?(lote, descripcion) -> [sin_descripcion(lote, :purchase)]
+      true -> []
+    end
+  end
+
+  defp vigente?(fecha) when is_binary(fecha) do
+    if Regex.match?(~r/\A\d{6}\z/, fecha), do: fecha >= @vigencia_descripciones, else: true
+  end
+
+  defp vigente?(_fecha), do: true
+
+  defp falta_payroll?(lote, descripcion) do
+    lote.encabezado.standard_entry_class_code == "PPD" and con_sentido?(lote, :credito) and
+      not String.starts_with?(descripcion, "PAYROLL") and
+      String.contains?(String.upcase(descripcion), @remuneraciones)
+  end
+
+  defp falta_purchase?(lote, descripcion) do
+    lote.encabezado.standard_entry_class_code in ["WEB", "TEL"] and con_sentido?(lote, :debito) and
+      String.trim_trailing(descripcion) != "PURCHASE" and
+      String.contains?(String.upcase(descripcion), @compras)
+  end
+
+  defp con_sentido?(lote, sentido),
+    do: Enum.any?(lote.entradas, &(sentido(&1.entrada.transaction_code) == sentido))
+
+  defp sin_descripcion(lote, cual) do
+    {esperado, causa} =
+      case cual do
+        :payroll ->
+          {~s("PAYROLL" en las primeras siete posiciones),
+           "el lote PPD lleva créditos y la descripción parece de remuneraciones; desde el " <>
+             "20 de marzo de 2026 Nacha exige PAYROLL en los créditos PPD de sueldos, salarios " <>
+             "y compensaciones similares (no en pensiones, reembolsos ni pagos a proveedores)"}
+
+        :purchase ->
+          {~s("PURCHASE"),
+           "el lote #{lote.encabezado.standard_entry_class_code} lleva débitos y la " <>
+             "descripción parece de una compra; desde el 20 de marzo de 2026 Nacha exige " <>
+             "PURCHASE en los débitos que un consumidor autoriza en línea por la compra de " <>
+             "bienes (no de servicios)"}
+      end
+
+    Diagnostico.nuevo(
+      tipo: :regla,
+      gravedad: :advertencia,
+      linea: lote.linea_encabezado,
+      campo: :company_entry_description,
+      esperado: esperado,
+      recibido: inspect(lote.encabezado.company_entry_description),
+      causa_probable: causa
+    )
   end
 
   # El entry hash es la suma de los routing numbers (sin dígito verificador)

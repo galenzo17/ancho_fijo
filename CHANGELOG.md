@@ -22,6 +22,14 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   leer. `detectar/2` con `layout:` lo sugiere cuando el archivo es una sola
   línea que mide un múltiplo del layout (#137).
 
+- `Formatos.Nacha.validar/1` advierte (diagnóstico `:regla` de gravedad
+  `:advertencia` en `:company_entry_description`) cuando un lote con fecha
+  efectiva desde el 2026-03-20 tiene créditos PPD y una descripción que
+  parece de remuneraciones sin `PAYROLL` en las primeras siete posiciones,
+  o débitos WEB o TEL y una descripción que parece de compras sin
+  `PURCHASE`, como exigen las Nacha Operating Rules desde esa fecha. La
+  fuente del catálogo cita la regla (#143).
+
 ### Infraestructura
 
 - CI prueba también Elixir 1.20 con Erlang/OTP 29: compilación con warnings

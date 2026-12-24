@@ -585,6 +585,12 @@ citada y su vigencia, empezando por NACHA/ACH (Estados Unidos):
 lotes = AnchoFijo.Formatos.Nacha.lotes(registros)  # cada lote con sus entradas y addendas
 ```
 
+Desde el 20 de marzo de 2026, Nacha exige `PAYROLL` en los créditos PPD de
+sueldos y `PURCHASE` en los débitos WEB de compras en línea. El archivo no
+dice para qué es un pago, así que `validar/1` lo advierte (no es un error)
+cuando la descripción del lote lo sugiere; `Diagnostico.separar/1` aparta
+las advertencias.
+
 Y el Cuaderno 43 de la AEB, el extracto bancario normalizado de España, que
 ejercita lo que NACHA no: `orden: :libre` con bloques que se repiten por
 cuenta, fechas `AAMMDD` con pivote, conceptos complementarios opcionales y un

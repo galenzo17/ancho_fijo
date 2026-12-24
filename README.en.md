@@ -604,6 +604,11 @@ and their effective version, starting with NACHA/ACH (United States):
 lotes = AnchoFijo.Formatos.Nacha.lotes(registros)  # each batch with its entries and addenda
 ```
 
+Since March 20, 2026, Nacha requires `PAYROLL` in PPD payroll credits and
+`PURCHASE` in WEB debits for online purchases. The file does not say what a
+payment is for, so `validar/1` warns (it is not an error) when the batch
+description suggests it; `Diagnostico.separar/1` sets the warnings apart.
+
 And the AEB's Cuaderno 43, Spain's normalised bank statement, which exercises
 what NACHA does not: `orden: :libre` with blocks repeated per account, `AAMMDD`
 dates with a pivot, optional complementary concept records and a balance
