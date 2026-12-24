@@ -63,6 +63,18 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   - Todo viaja en el JSON del layout (y en `priv/layout.schema.json`), en
     `documentar/2` y en `Test.Generadores`.
 
+- `mix ancho_fijo.importar COPYBOOK.cpy` y `AnchoFijo.Copybook.importar/2`:
+  traducen un copybook de COBOL, en formato fijo o libre, a la definición
+  de un layout, en Elixir o en JSON. `PIC X`/`A`, `PIC 9` con `V` y `S`,
+  `SIGN SEPARATE`, `COMP-3`, `OCCURS` (`:grupo`), grupos sin `OCCURS`
+  (aplanados), `FILLER` y los valores simples de los niveles 88 (`en:`).
+  Cada campo lleva su declaración original en `:descripcion`. Lo que no
+  tiene equivalente es una advertencia con la línea del copybook: `COMP` y
+  otros binarios (un `:relleno` de su largo), `REDEFINES` (queda la primera
+  definición), `OCCURS DEPENDING ON` (el máximo), los `PIC` editados
+  (`:texto`), `SYNC`, `JUSTIFIED` y `VALUE`. Con advertencias, la tarea sale
+  con código 1 (#145).
+
 ### Corregido
 
 - `Test.assert_round_trip/3` con `terminador: :ninguno` lee lo escrito con

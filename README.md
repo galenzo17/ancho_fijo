@@ -1026,6 +1026,39 @@ línea de EBCDIC se lee igual, declarando ese byte como un `:relleno` de largo
 1 al final del registro. `detectar/2` reconoce un archivo EBCDIC y
 `Detector.contrastar/2` avisa cuando el layout no lo declara.
 
+El layout no hace falta escribirlo a mano: el copybook de COBOL que describe
+el archivo ya lo dice, y `mix ancho_fijo.importar` lo traduce, a Elixir o a
+JSON (`--formato json`):
+
+```
+$ mix ancho_fijo.importar MOVIMIENTO.cpy > layout_movimiento.exs
+```
+
+```elixir
+[
+  nombre: "MOVIMIENTO",
+  encoding: :cp037,
+  campos: [
+    [nombre: :cuenta, largo: 10, descripcion: "CUENTA PIC X(10)"],
+    [nombre: :importe, largo: 6, tipo: :empaquetado, precision: 2,
+     descripcion: "IMPORTE PIC S9(9)V99 COMP-3"],
+    [nombre: :cuotas, largo: 3, tipo: :entero, signo: :sobreimpreso,
+     descripcion: "CUOTAS PIC S9(3)"],
+    ...
+  ]
+]
+```
+
+`PIC X` es `:texto`; `PIC 9` es `:entero` o, con `V`, `:decimal`; `S` es el
+signo sobreimpreso, salvo `SIGN SEPARATE`; `COMP-3` es `:empaquetado`;
+`OCCURS` es un `:grupo`, y los valores de los niveles 88 son el `en:` del
+campo. Lo que no tiene equivalente no se ignora: va a stderr con su línea del
+copybook, y el código de salida es 1. Un `COMP` binario se importa como un
+`:relleno` de su largo, para no correr las posiciones; un `REDEFINES` deja la
+primera definición, porque una `:variante` necesita el campo que elige la
+forma; `OCCURS DEPENDING ON` usa el máximo. Desde código, es
+`AnchoFijo.Copybook.importar/2`.
+
 ## Diagnósticos para el usuario final y para una API
 
 El mensaje de un diagnóstico es para quien integra. Una pantalla de carga
@@ -1349,6 +1382,7 @@ mismo.
 | `Diagnostico.mensaje/2`, `reporte/2`, `separar/1` | message, report, split errors from warnings |
 | `Diagnostico.marcar_sensible/2` | mark as sensitive (redact) |
 | `Detector.contrastar/2` | contrast a report against a layout |
+| `Copybook.importar/2`, `mix ancho_fijo.importar` | import a COBOL copybook as a layout |
 | `Traza.linea_original/2` | original line of a traced record |
 | `Identidad.cotejar/2` | check an identity against the ones already seen |
 | `Monto.sumar/2`, `total/1`, `formatear/2`, `a_decimal/1` | add, total, format, to Decimal |
