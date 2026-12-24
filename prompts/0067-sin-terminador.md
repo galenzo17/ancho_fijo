@@ -23,6 +23,10 @@ archivos sin terminador que `parsear/3` no podía leer.
   el registro partido entre bloques; lo usan `parsear/3` y `stream/3`, con
   `Layout` y `Multiregistro`.
 - `detectar/2` con `layout:` sugiere `terminador: :ninguno`.
+- Corrección posterior (#150, antes de publicarse): un archivo de menos de
+  tres bytes nunca salía de la espera del BOM y se entregaba como un solo
+  registro; lo encontró la propiedad de round-trip en CI con dos registros
+  de un byte.
 
 ## Decisiones tomadas
 

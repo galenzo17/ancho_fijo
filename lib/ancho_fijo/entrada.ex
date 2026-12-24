@@ -232,7 +232,7 @@ defmodule AnchoFijo.Entrada do
         bloque, {fase, resto} when is_binary(bloque) -> cortar_fijos(fase, resto <> bloque, largo)
         otro, acumulado -> {[otro], acumulado}
       end,
-      fn {_fase, resto} -> {resto_final(resto), {:resto, ""}} end,
+      fn {fase, resto} -> {al_final(fase, resto, largo), {:resto, ""}} end,
       fn _acumulado -> :ok end
     )
   end
@@ -262,6 +262,18 @@ defmodule AnchoFijo.Entrada do
         else: Stream.map(0..(completos - 1), &binary_part(datos, &1 * largo, largo))
 
     {registros, {:resto, resto}}
+  end
+
+  # Lo que quedó al terminar. Si todavía se esperaban los tres bytes del
+  # BOM, puede haber registros enteros sin cortar: un archivo de dos
+  # registros de un byte no llega nunca a tres. Un BOM con menos de un
+  # registro detrás sale entero, para que el diagnóstico de la línea 1 lo
+  # nombre.
+  defp al_final(:inicio, @bom_utf8 <> _ = resto, _largo), do: [resto]
+
+  defp al_final(_fase, resto, largo) do
+    {registros, {:resto, cola}} = cortar_fijos(:resto, resto, largo)
+    Stream.concat(registros, resto_final(cola))
   end
 
   defp resto_final(""), do: []

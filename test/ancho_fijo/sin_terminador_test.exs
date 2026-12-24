@@ -147,6 +147,29 @@ defmodule AnchoFijo.SinTerminadorTest do
     end
   end
 
+  describe "registros de menos de tres bytes" do
+    test "un archivo más corto que un BOM también se corta" do
+      layout = [campos: [[nombre: :c, largo: 1]]]
+
+      assert AnchoFijo.parsear(layout, "ab", terminador: :ninguno) ==
+               {:ok, [%{c: "a"}, %{c: "b"}], []}
+
+      assert layout |> AnchoFijo.stream(["a", "b"], terminador: :ninguno) |> registros() ==
+               [%{c: "a"}, %{c: "b"}]
+
+      assert AnchoFijo.parsear([campos: [[nombre: :c, largo: 2]]], "ab", terminador: :ninguno) ==
+               {:ok, [%{c: "ab"}], []}
+    end
+
+    test "un BOM con menos de un registro detrás es un diagnóstico de la línea 1 que lo nombra" do
+      assert {:error, [diagnostico]} =
+               AnchoFijo.parsear(@layout, <<0xEF, 0xBB, 0xBF, "CLP">>, terminador: :ninguno)
+
+      assert diagnostico.linea == 1
+      assert Diagnostico.mensaje(diagnostico) =~ "BOM"
+    end
+  end
+
   describe "stream/3 con terminador: :ninguno" do
     test "sobre un binario, una ruta y un enumerable de bloques que parten registros" do
       contenido = "CLP001234USD000567EUR000001"
@@ -305,6 +328,33 @@ defmodule AnchoFijo.SinTerminadorTest do
 
         assert layout |> AnchoFijo.stream(contenido, terminador: :ninguno) |> registros() ==
                  registros
+      end
+    end
+
+    property "cortar_registros/2 corta cada largo bytes y no pierde ni agrega ninguno" do
+      check all(
+              largo <- integer(1..6),
+              datos <- string([?a, ?b, ?\r, ?\n, 0], max_length: 40),
+              cortes <- list_of(integer(0..40), max_length: 6)
+            ) do
+        registros =
+          datos
+          |> partir(Enum.sort(cortes))
+          |> AnchoFijo.Entrada.cortar_registros(largo)
+          |> Enum.to_list()
+
+        {completos, ultimo} = Enum.split(registros, -1)
+
+        assert Enum.all?(completos, &(byte_size(&1) == largo))
+        assert Enum.all?(ultimo, &(byte_size(&1) <= largo))
+
+        # Lo único que se descarta es un resto final hecho solo de saltos.
+        resto =
+          binary_part(datos, div(byte_size(datos), largo) * largo, rem(byte_size(datos), largo))
+
+        if resto != "" and String.replace(resto, ["\r", "\n"], "") == "",
+          do: assert(Enum.join(registros) <> resto == datos),
+          else: assert(Enum.join(registros) == datos)
       end
     end
 
