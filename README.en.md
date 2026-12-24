@@ -621,6 +621,23 @@ sum:
 cuentas = AnchoFijo.Formatos.Cuaderno43.cuentas(registros) # each account with its movements and their complements
 ```
 
+And FEBRABAN's CNAB 240 (Brazil), payments service, which exercises the
+composite discriminator: the record type at position 8 and, in detail records,
+the segment at position 14, with batches nested between a file header and
+trailer:
+
+```elixir
+{:ok, registros, []} = AnchoFijo.parsear(AnchoFijo.Formatos.cnab240(), "remessa.txt")
+[] = AnchoFijo.Formatos.Cnab240.validar(registros)    # record counts, amounts and numbering of each batch and the file
+lotes = AnchoFijo.Formatos.Cnab240.lotes(registros)   # each batch with its payments: segment A and its B segments
+```
+
+The effective version is 10.11 (2023). Version 11.0 of September 2026 is still
+preliminary, and in these records it only changes the "Número de Inscrição",
+which becomes alphanumeric for CNPJs with letters; it is already text here, so
+the same layout reads both. A CNPJ is never an `:entero`: the leading zeros are
+part of the data.
+
 Formats change by regulator resolution, and a silently outdated layout is
 worse than none. That is why each one is requested with its **effective
 version** (`nacha(vigencia: "2021")`), which does not change when the catalogue

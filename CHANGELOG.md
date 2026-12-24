@@ -30,6 +30,16 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
   `PURCHASE`, como exigen las Nacha Operating Rules desde esa fecha. La
   fuente del catálogo cita la regla (#143).
 
+- `Formatos.cnab240/1` y `Formatos.Cnab240`: el CNAB 240 de FEBRABAN,
+  servicio de pagos (headers y trailers de archivo y de lote, segmentos A y
+  B), en la vigencia 10.11, contrastada con la 11.0 preliminar de
+  septiembre de 2026. El discriminador es compuesto (tipo de registro en la
+  posición 8, segmento en la 14). `validar/1` verifica la cantidad de
+  registros, la suma de valores y de cantidades de moneda y la numeración
+  de cada lote, y la cantidad de lotes y de registros del archivo;
+  `lotes/1` arma cada lote con sus pagos. El número de inscripción es texto,
+  así que lee el CNPJ alfanumérico (#139).
+
 ### Infraestructura
 
 - CI prueba también Elixir 1.20 con Erlang/OTP 29: compilación con warnings

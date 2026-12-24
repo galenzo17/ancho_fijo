@@ -31,6 +31,8 @@ defmodule AnchoFijo.Formatos do
     * `nacha/1` — NACHA/ACH, Estados Unidos. Ver `AnchoFijo.Formatos.Nacha`.
     * `cuaderno43/1` — Cuaderno 43 de la AEB, el extracto bancario de
       España. Ver `AnchoFijo.Formatos.Cuaderno43`.
+    * `cnab240/1` — CNAB 240 de FEBRABAN, Brasil, servicio de pagos. Ver
+      `AnchoFijo.Formatos.Cnab240`.
 
   Se agregan de a uno y completos, no dos a medias, con el mismo criterio:
   público, estable, con fuente citable, y que ejercite partes de la
@@ -39,6 +41,7 @@ defmodule AnchoFijo.Formatos do
   fijo.
   """
 
+  alias AnchoFijo.Formatos.Cnab240
   alias AnchoFijo.Formatos.Cuaderno43
   alias AnchoFijo.Formatos.Nacha
   alias AnchoFijo.Multiregistro
@@ -53,6 +56,11 @@ defmodule AnchoFijo.Formatos do
       vigencias: ["2012"],
       fuente: Cuaderno43.fuente(),
       consultado: ~D[2026-10-29]
+    },
+    cnab240: %{
+      vigencias: ["10.11"],
+      fuente: Cnab240.fuente(),
+      consultado: ~D[2026-12-24]
     }
   }
 
@@ -94,6 +102,24 @@ defmodule AnchoFijo.Formatos do
   def cuaderno43(opts \\ []) do
     case vigencia(:cuaderno43, Keyword.get(opts, :vigencia)) do
       "2012" -> Cuaderno43.multiregistro()
+    end
+  end
+
+  @doc """
+  El multiregistro del CNAB 240 de FEBRABAN, servicio de pagos. Ver
+  `AnchoFijo.Formatos.Cnab240`.
+
+  La vigencia `"10.11"` lee también los registros de pagos de la 11.0
+  preliminar: la única diferencia en ellos es el CNPJ alfanumérico, que acá
+  ya es texto.
+
+      iex> AnchoFijo.Formatos.cnab240(vigencia: "10.11") == AnchoFijo.Formatos.cnab240()
+      true
+  """
+  @spec cnab240(keyword()) :: Multiregistro.t()
+  def cnab240(opts \\ []) do
+    case vigencia(:cnab240, Keyword.get(opts, :vigencia)) do
+      "10.11" -> Cnab240.multiregistro()
     end
   end
 

@@ -267,3 +267,127 @@ control_archivo =
 relleno = List.duplicate(String.duplicate("9", 94), bloques * 10 - sin_relleno)
 
 escribir.("nacha_ppd.txt", lineas.(cuerpo ++ [control_archivo] ++ relleno))
+
+# Un archivo CNAB 240 de FEBRABAN, servicio de pagos, con CRLF como sale de
+# los sistemas bancarios de Windows: un lote de crédito en cuenta (dos pagos,
+# cada segmento A con su B) y un lote de TED con un pago sin segmento B, que
+# el manual marca obligatorio pero hay bancos que no lo piden. La empresa
+# tiene el CNPJ alfanumérico del ejemplo de la Receita Federal
+# (12.ABC.345/01DE-35, dígitos verificadores válidos); los favorecidos, CPF
+# de prueba con dígito válido. Bancos, agencias, cuentas y nombres ficticios.
+alfa = fn texto, largo -> String.pad_trailing(texto, largo) end
+banco = "999"
+cnpj = "12ABC34501DE35"
+
+empresa =
+  "2" <>
+    cnpj <>
+    alfa.("CONVENIO FICT 001", 20) <>
+    num.(1234, 5) <> "5" <> num.(678_901, 12) <> "2" <> " " <> alfa.("EMPRESA FICTICIA LTDA", 30)
+
+header_de_arquivo =
+  banco <>
+    "0000" <>
+    "0" <>
+    alfa.("", 9) <>
+    empresa <>
+    alfa.("BANCO FICTICIO SA", 30) <>
+    alfa.("", 10) <>
+    "1" <>
+    "15012024" <>
+    "093015" <>
+    num.(42, 6) <> "103" <> "00000" <> alfa.("", 20) <> alfa.("", 20) <> alfa.("", 29)
+
+header_de_lote = fn lote, servico, forma ->
+  banco <>
+    num.(lote, 4) <>
+    "1" <>
+    "C" <>
+    servico <>
+    forma <>
+    "046" <>
+    " " <>
+    empresa <>
+    alfa.("", 40) <>
+    alfa.("RUA FICTICIA", 30) <>
+    num.(100, 5) <>
+    alfa.("SALA 1", 15) <>
+    alfa.("SAO PAULO", 20) <>
+    "01310" <> "100" <> "SP" <> "01" <> alfa.("", 6) <> alfa.("", 10)
+end
+
+segmento_a = fn lote, sequencia, camara, {banco_fav, agencia, conta, nome}, seu_numero, centavos ->
+  banco <>
+    num.(lote, 4) <>
+    "3" <>
+    num.(sequencia, 5) <>
+    "A" <>
+    "0" <>
+    "00" <>
+    camara <>
+    banco_fav <>
+    num.(agencia, 5) <>
+    "0" <>
+    num.(conta, 12) <>
+    "1" <>
+    " " <>
+    alfa.(nome, 30) <>
+    alfa.(seu_numero, 20) <>
+    "16012024" <>
+    "BRL" <>
+    num.(0, 15) <>
+    num.(centavos, 15) <>
+    alfa.("", 20) <>
+    "00000000" <>
+    num.(0, 15) <>
+    alfa.("", 40) <>
+    alfa.("", 2) <> alfa.("", 5) <> alfa.("", 2) <> alfa.("", 3) <> "0" <> alfa.("", 10)
+end
+
+segmento_b = fn lote, sequencia, cpf, endereco ->
+  banco <>
+    num.(lote, 4) <>
+    "3" <>
+    num.(sequencia, 5) <>
+    "B" <>
+    alfa.("", 3) <>
+    "1" <>
+    String.pad_leading(cpf, 14, "0") <>
+    alfa.(endereco, 35) <> alfa.("", 60) <> alfa.("", 99) <> "000000" <> "00000000"
+end
+
+trailer_de_lote = fn lote, registros, centavos ->
+  banco <>
+    num.(lote, 4) <>
+    "5" <>
+    alfa.("", 9) <>
+    num.(registros, 6) <>
+    num.(centavos, 18) <> num.(0, 18) <> num.(0, 6) <> alfa.("", 165) <> alfa.("", 10)
+end
+
+ana = {"998", 101, 123_456, "ANA SOUZA FICTICIA"}
+joao = {"997", 2020, 98_765_432, "JOAO SILVA FICTICIO"}
+maria = {"996", 33, 5_550_001, "MARIA COSTA FICTICIA"}
+
+lote_credito = [
+  header_de_lote.(1, "20", "01"),
+  segmento_a.(1, 1, "000", ana, "PAG-0001", 150_000),
+  segmento_b.(1, 2, "12345678909", "RUA DAS FLORES 10"),
+  segmento_a.(1, 3, "000", joao, "PAG-0002", 2_345_678),
+  segmento_b.(1, 4, "11144477735", "AV CENTRAL 2000"),
+  trailer_de_lote.(1, 6, 150_000 + 2_345_678)
+]
+
+lote_ted = [
+  header_de_lote.(2, "20", "41"),
+  segmento_a.(2, 1, "018", maria, "PAG-0003", 99),
+  trailer_de_lote.(2, 3, 99)
+]
+
+trailer_de_arquivo =
+  banco <>
+    "9999" <> "9" <> alfa.("", 9) <> num.(2, 6) <> num.(11, 6) <> num.(0, 6) <> alfa.("", 205)
+
+cnab = [header_de_arquivo] ++ lote_credito ++ lote_ted ++ [trailer_de_arquivo]
+Enum.each(cnab, &(byte_size(&1) == 240 or raise("un registro CNAB 240 mide #{byte_size(&1)}")))
+escribir.("cnab240_pagamentos.txt", Enum.map_join(cnab, "", &(&1 <> "\r\n")))
