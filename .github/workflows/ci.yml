@@ -54,11 +54,18 @@ jobs:
           - elixir: "1.18.4"
             otp: "27.3"
             os: ubuntu-24.04
-          # La más nueva. Es la única que mide cobertura: ver `calidad`.
+          # La más nueva con OTP 28. Es la única que mide cobertura, y la
+          # versión en que corren `calidad`, `paquete` y `prompts`: el PLT de
+          # dialyzer y el formateador no cambian por un OTP más.
           - elixir: "1.20"
             otp: "28"
             os: ubuntu-24.04
             cobertura: true
+          # 1.20 también soporta OTP 29: solo compilar y la suite, que es
+          # donde un OTP nuevo rompe (deprecaciones, warnings nuevos).
+          - elixir: "1.20"
+            otp: "29"
+            os: ubuntu-24.04
     env:
       MIX_ENV: test
     steps:

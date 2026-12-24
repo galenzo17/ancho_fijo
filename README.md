@@ -1327,7 +1327,7 @@ No en un issue público.
 
 **Qué versiones de Elixir y OTP.** `elixir: "~> 1.14"`. La CI corre la suite
 completa, con warnings como errores, en Elixir 1.14 / OTP 25, 1.16 / OTP 26,
-1.18 / OTP 27 y 1.20 / OTP 28, y además compila la librería como dependencia
+1.18 / OTP 27, 1.20 / OTP 28 y 1.20 / OTP 29, y además compila la librería como dependencia
 de un proyecto vacío en la versión más vieja y en la más nueva. Una versión
 de Elixir sale de la matriz solo en una versión mayor o menor nueva de la
 librería, y el CHANGELOG lo dice. No hay dependencias de runtime; `:decimal`

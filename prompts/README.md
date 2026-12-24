@@ -215,3 +215,4 @@ Las que la convención tuvo que zanjar y no eran obvias:
 | [0066](0066-roadmap.md) | Analizar el repo, buscar información actualizada y armar un roadmap | `ROADMAP.md` de la 0.6 a la 1.0, sin fechas, con criterio de término por versión y lo que no se va a hacer |
 | [0067](0067-sin-terminador.md) | Issue #137: `parsear/3` no leía lo que `escribir/3` escribe sin terminador | `terminador: :ninguno` en `parsear/3` y `stream/3`, cortando por bloques; `detectar/2` lo sugiere |
 | [0068](0068-nulos.md) | Issue #138: `99999999` y `0001-01-01` no eran "sin valor" | `nulos:` en el campo: se leen como `nil`, `nil` se escribe como el primero y un valor que choca es un diagnóstico |
+| [0069](0069-otp-29.md) | Issue #140: CI probaba 1.20 solo con OTP 28 | El par 1.20 / OTP 29 en `pruebas`; la calidad sigue en 28; `mixd` sin el `:` de la imagen en la ruta del caché |
