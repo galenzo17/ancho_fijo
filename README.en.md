@@ -1045,6 +1045,39 @@ break is read the same way, declaring that byte as a `:relleno` of length 1 at
 the end of the record. `detectar/2` recognises an EBCDIC file and
 `Detector.contrastar/2` warns when the layout does not declare it.
 
+The layout need not be written by hand: the COBOL copybook that describes the
+file already says it, and `mix ancho_fijo.importar` (import) translates it, to
+Elixir or to JSON (`--formato json`):
+
+```
+$ mix ancho_fijo.importar MOVIMIENTO.cpy > layout_movimiento.exs
+```
+
+```elixir
+[
+  nombre: "MOVIMIENTO",
+  encoding: :cp037,
+  campos: [
+    [nombre: :cuenta, largo: 10, descripcion: "CUENTA PIC X(10)"],
+    [nombre: :importe, largo: 6, tipo: :empaquetado, precision: 2,
+     descripcion: "IMPORTE PIC S9(9)V99 COMP-3"],
+    [nombre: :cuotas, largo: 3, tipo: :entero, signo: :sobreimpreso,
+     descripcion: "CUOTAS PIC S9(3)"],
+    ...
+  ]
+]
+```
+
+`PIC X` is `:texto`; `PIC 9` is `:entero` or, with `V`, `:decimal`; `S` is
+the overpunched sign, unless `SIGN SEPARATE`; `COMP-3` is `:empaquetado`;
+`OCCURS` is a `:grupo`, and the values of the level-88 conditions are the
+field's `en:`. What has no equivalent is not ignored: it goes to stderr with
+its copybook line, and the exit code is 1. A binary `COMP` is imported as a
+`:relleno` of its length, so positions do not shift; a `REDEFINES` keeps the
+first definition, because a `:variante` needs the field that picks the shape;
+`OCCURS DEPENDING ON` uses the maximum. From code, it is
+`AnchoFijo.Copybook.importar/2`.
+
 ## Diagnostics for end users and for an API
 
 A diagnostic's message is for the integrator. A file-upload screen needs to
@@ -1391,6 +1424,7 @@ exactly as you type them; the English column is what they mean.
 | `Diagnostico.mensaje/2`, `reporte/2`, `separar/1` | message, report, split errors from warnings |
 | `Diagnostico.marcar_sensible/2` | mark as sensitive (redact) |
 | `Detector.contrastar/2` | contrast a report against a layout |
+| `Copybook.importar/2`, `mix ancho_fijo.importar` | import a COBOL copybook as a layout |
 | `Traza.linea_original/2` | original line of a traced record |
 | `Identidad.cotejar/2` | check an identity against the ones already seen |
 | `Monto.sumar/2`, `total/1`, `formatear/2`, `a_decimal/1` | add, total, format, to Decimal |
