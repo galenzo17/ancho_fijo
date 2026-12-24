@@ -603,6 +603,23 @@ simple:
 cuentas = AnchoFijo.Formatos.Cuaderno43.cuentas(registros) # cada cuenta con sus movimientos y sus complementarios
 ```
 
+Y el CNAB 240 de FEBRABAN (Brasil), servicio de pagos, que ejercita el
+discriminador compuesto: el tipo de registro en la posición 8 y, en los
+detalles, el segmento en la 14, con lotes anidados entre un header y un
+trailer de archivo:
+
+```elixir
+{:ok, registros, []} = AnchoFijo.parsear(AnchoFijo.Formatos.cnab240(), "remessa.txt")
+[] = AnchoFijo.Formatos.Cnab240.validar(registros)    # registros, valores y numeración de cada lote y del archivo
+lotes = AnchoFijo.Formatos.Cnab240.lotes(registros)   # cada lote con sus pagos: el segmento A y sus segmentos B
+```
+
+La vigencia es la 10.11 (2023). La 11.0 de septiembre de 2026 sigue
+preliminar, y en estos registros solo cambia el "Número de Inscrição", que
+pasa a alfanumérico por el CNPJ con letras; acá ya es texto, así que el mismo
+layout lee las dos. Un CNPJ nunca es un `:entero`: los ceros a la izquierda
+son parte del dato.
+
 Los formatos cambian por resolución del regulador, y un layout
 desactualizado en silencio es peor que no tenerlo. Por eso cada uno se pide
 con su **vigencia** (`nacha(vigencia: "2021")`), que no cambia cuando el

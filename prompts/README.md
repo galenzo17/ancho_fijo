@@ -217,3 +217,4 @@ Las que la convención tuvo que zanjar y no eran obvias:
 | [0068](0068-nulos.md) | Issue #138: `99999999` y `0001-01-01` no eran "sin valor" | `nulos:` en el campo: se leen como `nil`, `nil` se escribe como el primero y un valor que choca es un diagnóstico |
 | [0069](0069-otp-29.md) | Issue #140: CI probaba 1.20 solo con OTP 28 | El par 1.20 / OTP 29 en `pruebas`; la calidad sigue en 28; `mixd` sin el `:` de la imagen en la ruta del caché |
 | [0070](0070-nacha-2026.md) | Issue #143: Nacha exige `PAYROLL` y `PURCHASE` desde el 2026-03-20 | Advertencias de `Nacha.validar/1` cuando la descripción del lote sugiere sueldos o compras y no las trae; contrastado con la página de la regla |
+| [0071](0071-cnab240.md) | Issue #139: CNAB 240 de FEBRABAN, contrastando el CNPJ alfanumérico de la 11.0 | `Formatos.cnab240/1` en la vigencia 10.11, con el CNPJ como texto; discriminador por tipo y segmento, `validar/1` y `lotes/1` |

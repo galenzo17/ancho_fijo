@@ -8,6 +8,7 @@ defmodule AnchoFijo.DoctestTest do
   doctest AnchoFijo.Escritor
   doctest AnchoFijo.Identidad
   doctest AnchoFijo.Formatos
+  doctest AnchoFijo.Formatos.Cnab240
   doctest AnchoFijo.Layout
   doctest AnchoFijo.Monto
   doctest AnchoFijo.Multiregistro
