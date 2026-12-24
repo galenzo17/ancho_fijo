@@ -6,6 +6,13 @@ Este proyecto sigue [Versionado Semántico](https://semver.org/lang/es/).
 
 ### Agregado
 
+- `nulos:` en cualquier campo de dato: los textos con que el emisor dice
+  "sin valor" (`["99999999"]`, `["0001-01-01"]`) se leen como `nil`, aunque
+  el campo no sea `:opcional`. Al escribir, `nil` sale como el primero (o
+  como el `:por_defecto`, si el campo lo declara), y un valor que se
+  escribiría igual que un centinela es un diagnóstico. Viaja en el JSON del
+  layout, en `documentar/2` y en los generadores (#138).
+
 - `terminador: :ninguno` en `parsear/3` y `stream/3` (con `Layout` y con
   `Multiregistro` cuyos tipos miden lo mismo): lee registros de largo fijo
   uno tras otro, sin terminador (`RECFM=F`), cortando cada `largo` bytes,

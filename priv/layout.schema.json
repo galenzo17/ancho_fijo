@@ -19,6 +19,7 @@
           "description": "texto (default), entero, decimal, fecha, hora, fecha_hora, rut, constante, relleno, o el nombre de un módulo que implemente AnchoFijo.Tipo"
         },
         "opcional": { "type": "boolean" },
+        "nulos": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 }, "description": "los textos con que el emisor dice 'sin valor': se leen como null y null se escribe como el primero" },
         "por_defecto": { "type": ["integer", "string", "array"], "description": "el valor que se escribe cuando el registro no trae el campo; las mismas formas que los extremos de rango" },
         "trim": { "enum": ["ambos", "izquierda", "derecha", false] },
         "relleno": { "type": "string", "minLength": 1, "maxLength": 1 },

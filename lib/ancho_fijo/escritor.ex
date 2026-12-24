@@ -51,8 +51,10 @@ defmodule AnchoFijo.Escritor do
     * `:fecha` según `:formato`; `:rut` en forma canónica, o solo el cuerpo
       con `dv: :ausente`.
     * `nil` (o el campo ausente) se escribe como el `:por_defecto` del campo
-      si lo declara; si no, como relleno en blanco con `opcional: true`, y
-      sin `:opcional` es un error.
+      si lo declara; si no, como el primer centinela de `:nulos`; si no,
+      como relleno en blanco con `opcional: true`, y sin `:opcional` es un
+      error. Un valor que se escribiría igual que un centinela de `:nulos`
+      es un error: se volvería a leer como `nil`.
     * El encoding del layout se respeta: con `encoding: :latin1` o `:cp1252` el
       texto sale en ese encoding, y un carácter que no tiene es un error con el
       carácter y su posición. El ancho se mide en la `:unidad` del layout.

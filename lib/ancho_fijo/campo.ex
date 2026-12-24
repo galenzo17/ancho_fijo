@@ -30,6 +30,14 @@ defmodule AnchoFijo.Campo do
       propias de ese tipo quedan en `:opciones`.
     * `:opcional` — si es `true`, un campo en blanco (o en ceros, para fechas)
       se lee como `nil` en vez de producir un diagnóstico. Default `false`.
+    * `:nulos` — los textos con que el emisor dice "sin valor" en este
+      campo: `["99999999"]` en un vencimiento, `["0001-01-01"]` en una
+      fecha que nunca ocurrió. Al leer, si el campo sin su relleno es uno de
+      ellos, el valor es `nil`, aunque el campo no sea `:opcional`. Al
+      escribir, `nil` sale como el primero, salvo que el campo declare
+      `:por_defecto`; y un valor que se escribiría igual que uno de ellos
+      es un diagnóstico, porque se volvería a leer como `nil`. Solo en
+      campos de dato.
     * `:por_defecto` — el valor que se escribe cuando el registro no trae el
       campo o trae `nil`: `0` en un contador que el banco quiere en ceros,
       `"0000000"` en un estado que llena la respuesta. Es un valor del tipo
@@ -146,6 +154,7 @@ defmodule AnchoFijo.Campo do
     :largo,
     :tipo,
     :opcional,
+    :nulos,
     :por_defecto,
     :trim,
     :relleno,
@@ -325,6 +334,7 @@ defmodule AnchoFijo.Campo do
         with {:ok, campo} <- construir_anidados(campo),
              [] <- validar(campo, atributos),
              campo = compilar_formato(campo),
+             [] <- validar_nulos(campo),
              [] <- validar_por_defecto(campo) do
           {:ok, campo}
         else
@@ -336,6 +346,56 @@ defmodule AnchoFijo.Campo do
         {:error, validar_sin_tipo(campo) ++ [falla(campo.nombre, esperado, campo.tipo, nil)]}
     end
   end
+
+  # Un centinela es texto, no vacío, que cabe en el campo y que no queda en
+  # blanco al sacarle el relleno: un campo en blanco ya es "sin valor" con
+  # `opcional: true`, y un centinela de espacios no se distinguiría de él.
+  defp validar_nulos(%__MODULE__{reglas: %Reglas{nulos: nil}}), do: []
+
+  defp validar_nulos(%__MODULE__{tipo: tipo} = campo)
+       when tipo in [:constante, :relleno, :grupo, :variante] do
+    [
+      falla(
+        campo.nombre,
+        ":nulos solo en campos de dato",
+        "un campo #{inspect(tipo)}",
+        "un literal o un relleno no tienen un valor que pueda faltar, y un grupo o una variante lo declaran en sus campos internos"
+      )
+    ]
+  end
+
+  defp validar_nulos(%__MODULE__{reglas: %Reglas{nulos: [_ | _] = nulos}} = campo) do
+    case Enum.reject(nulos, &centinela_valido?(&1, campo)) do
+      [] ->
+        []
+
+      [malo | _] ->
+        [
+          falla(
+            campo.nombre,
+            "en :nulos, textos de hasta #{campo.largo} caracteres que no queden en blanco",
+            malo,
+            "cada centinela es el texto que el emisor pone en el campo para decir \"sin valor\"; " <>
+              "un campo en blanco se lee como nil con opcional: true"
+          )
+        ]
+    end
+  end
+
+  defp validar_nulos(%__MODULE__{reglas: %Reglas{nulos: otro}} = campo) do
+    [falla(campo.nombre, "una lista no vacía de textos en :nulos, como [\"99999999\"]", otro, nil)]
+  end
+
+  defp centinela_valido?(centinela, %__MODULE__{} = campo) do
+    is_binary(centinela) and String.valid?(centinela) and
+      String.length(centinela) <= campo.largo and limpiar(centinela, campo) != ""
+  end
+
+  # Si el texto del campo, ya sin su relleno, es uno de los centinelas. El
+  # centinela se recorta igual que el campo, así `"N/A"` coincide con
+  # `"N/A       "` en un texto de diez.
+  defp centinela?(%__MODULE__{reglas: %Reglas{nulos: nulos}} = campo, texto),
+    do: Enum.any?(nulos, &(limpiar(&1, campo) == texto))
 
   # El default se valida escribiéndolo, con el campo ya válido: así pasa por
   # el tipo, el largo y las reglas sin repetir ninguna. Se mide en
@@ -751,7 +811,14 @@ defmodule AnchoFijo.Campo do
 
   # Un campo en blanco con `opcional: true` es `nil` para todos los tipos; sin
   # `:opcional`, el texto vacío llega al tipo y él decide.
+  # Un centinela de `nulos:` también es `nil`, se declare o no `:opcional`.
   defp convertir(%__MODULE__{opcional: true}, "", _contexto), do: {:ok, nil}
+
+  defp convertir(%__MODULE__{reglas: %Reglas{nulos: [_ | _]}} = campo, texto, contexto) do
+    if centinela?(campo, texto),
+      do: {:ok, nil},
+      else: campo.modulo.leer(texto, campo, contexto)
+  end
 
   defp convertir(%__MODULE__{modulo: modulo} = campo, texto, contexto),
     do: modulo.leer(texto, campo, contexto)
@@ -1077,6 +1144,7 @@ defmodule AnchoFijo.Campo do
       with {:ok, escrito} <- transliterar(campo, valor, contexto),
            [] <- reglas_del_valor(campo, escrito, contexto),
            {:ok, texto, advertencias} <- representar(campo, escrito, contexto),
+           :ok <- no_es_centinela(campo, escrito, texto, contexto),
            {:ok, codificado} <- codificar(campo, texto, contexto) do
         {:ok, codificado, advertencias}
       else
@@ -1093,6 +1161,30 @@ defmodule AnchoFijo.Campo do
   @spec o_por_defecto(t(), term()) :: term()
   def o_por_defecto(%__MODULE__{reglas: %Reglas{por_defecto: por_defecto}}, nil), do: por_defecto
   def o_por_defecto(%__MODULE__{}, valor), do: valor
+
+  # Un valor que sale escrito igual que un centinela se leería como `nil`:
+  # escribir `~D[0001-01-01]` en un campo con `nulos: ["0001-01-01"]` no es
+  # escribir el año 1, es decir "sin fecha". El texto del mensaje es el
+  # centinela, que está en el layout: no es un dato del registro.
+  defp no_es_centinela(_campo, nil, _texto, _contexto), do: :ok
+  defp no_es_centinela(%__MODULE__{reglas: %Reglas{nulos: nil}}, _valor, _texto, _contexto), do: :ok
+
+  defp no_es_centinela(%__MODULE__{} = campo, valor, texto, contexto) do
+    limpio = limpiar(texto, campo)
+
+    if centinela?(campo, limpio) do
+      {:error,
+       diagnostico(campo, contexto,
+         esperado: "un valor que no se escriba como un centinela de :nulos",
+         recibido: inspect(valor),
+         causa_probable:
+           "se escribiría #{inspect(limpio)}, que el campo declara como \"sin valor\" y se " <>
+             "volvería a leer como nil; si el dato falta, escriba nil"
+       )}
+    else
+      :ok
+    end
+  end
 
   # Con `transliterar: true`, el valor que se mide, se rellena y pasa las
   # reglas es el ASCII: `"Straße"` ocupa siete posiciones, no seis.
@@ -1213,6 +1305,24 @@ defmodule AnchoFijo.Campo do
        recibido: inspect(dado),
        causa_probable: "el campo es una constante del formato y no se escribe desde el registro"
      )}
+  end
+
+  # nil en un campo con `nulos:` es su primer centinela: lo que el emisor
+  # escribe para "sin valor", y lo que se vuelve a leer como nil.
+  defp representar(%__MODULE__{reglas: %Reglas{nulos: [centinela | _]}} = campo, nil, contexto) do
+    ancho = medir(centinela, contexto)
+
+    if ancho <= campo.largo,
+      do: completar(campo, centinela, campo.largo - ancho, contexto),
+      else:
+        {:error,
+         no_cabe(
+           campo,
+           centinela,
+           ancho,
+           "un centinela de hasta #{campo.largo} posiciones",
+           contexto
+         )}
   end
 
   # nil solo cabe en un campo opcional, y se escribe como blanco.

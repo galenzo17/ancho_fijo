@@ -627,6 +627,13 @@ ceros o los estados que llena la respuesta del banco; sin él, un campo
 `opcional: true` ausente sale en blanco. Se valida con el layout, cuenta en
 las sumas del trailer y no afecta la lectura.
 
+Y `:nulos` es la lista de textos con que el emisor dice "sin valor" en ese
+campo: `nulos: ["99999999"]` en un vencimiento, `["0001-01-01"]` en una fecha
+que no ocurrió. Se leen como `nil` (sin `:nulos`, el primero es una fecha
+inválida y el segundo, peor, el año 1), y `nil` se escribe como el primero,
+salvo que el campo tenga `:por_defecto`. Un valor que se escribiría igual
+que un centinela es un diagnóstico, porque se volvería a leer como `nil`.
+
 Un monto de `0000125000` con `precision: 2` se lee como `{125000, 2}`: 125.000
 unidades mínimas con escala 2, es decir 1.250,00. Nunca hay un float en el
 camino. Un monto que pasó por punto flotante deja de cuadrar con la contabilidad
@@ -1266,6 +1273,7 @@ mismo.
 | `tipo:` | type |
 | `opcional:` | optional |
 | `por_defecto:` | default: the value written when the record lacks the field |
+| `nulos:` | sentinels: the texts that mean "no value", read as `nil` |
 | `trim:` | trim side: `:ambos` both, `:izquierda` left, `:derecha` right, `false` |
 | `relleno:` | padding character |
 | `relleno_final:` | trailing padding: `:estricto` strict, `:tolerar` tolerate |
