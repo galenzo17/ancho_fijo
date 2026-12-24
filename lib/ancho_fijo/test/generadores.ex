@@ -229,10 +229,29 @@ if Code.ensure_loaded?(StreamData) do
     #
     # Con `por_defecto:`, un nil se escribe como el default y no se lee como
     # nil: se genera siempre un valor, para que el round-trip valga.
+    #
+    # Con `nulos:`, nil se escribe como el primer centinela y se vuelve a
+    # leer como nil, así que vale aunque el campo no sea opcional; y un
+    # valor que se escribiría como un centinela no se genera, porque
+    # escribirlo es un error.
+    defp valor(%Campo{reglas: %{nulos: [_ | _], por_defecto: nil}} = campo, layout),
+      do: one_of([constant(nil), sin_centinelas(campo, layout)])
+
+    defp valor(%Campo{reglas: %{nulos: [_ | _]}} = campo, layout),
+      do: sin_centinelas(campo, layout)
+
     defp valor(%Campo{opcional: true, reglas: %{por_defecto: nil}} = campo, layout),
       do: one_of([constant(nil), con_reglas(campo, layout)])
 
     defp valor(%Campo{} = campo, layout), do: con_reglas(campo, layout)
+
+    defp sin_centinelas(%Campo{} = campo, layout) do
+      contexto = Layout.contexto(layout, 1)
+
+      campo
+      |> con_reglas(layout)
+      |> filter(&match?({:ok, _texto, _advertencias}, Campo.formatear(campo, &1, contexto)))
+    end
 
     defp con_reglas(%Campo{generador: generador}, _layout) when not is_nil(generador), do: generador
     defp con_reglas(%Campo{reglas: %{en: lista}}, _layout) when is_list(lista), do: member_of(lista)

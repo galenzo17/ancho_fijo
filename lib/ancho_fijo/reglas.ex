@@ -8,8 +8,9 @@ defmodule AnchoFijo.Reglas do
   todos los campos. Cada falla es un diagnóstico de tipo `:regla`, con la
   línea, el campo y las posiciones de siempre, y redactado si el campo es
   sensible. `:por_defecto` no es una regla que falle sino el valor que se
-  escribe cuando el registro no trae el campo; vive acá porque también es
-  del dominio y no del ancho. Las opciones se declaran en el campo (ver `AnchoFijo.Campo`); este
+  escribe cuando el registro no trae el campo, y `:nulos` los textos que el
+  emisor usa para "sin valor"; viven acá porque también son del dominio y
+  no del ancho. Las opciones se declaran en el campo (ver `AnchoFijo.Campo`); este
   struct es solo dónde quedan guardadas.
   """
 
@@ -25,6 +26,7 @@ defmodule AnchoFijo.Reglas do
   # struct `Campo` en patrones para que `Campo` pueda tener `%Reglas{}` de
   # default sin un ciclo de compilación.
   defstruct por_defecto: nil,
+            nulos: nil,
             en: nil,
             rango: nil,
             patron: nil,
@@ -33,6 +35,7 @@ defmodule AnchoFijo.Reglas do
 
   @type t :: %__MODULE__{
           por_defecto: term(),
+          nulos: [String.t()] | nil,
           en: [term()] | (term() -> boolean()) | nil,
           rango: {term(), term()} | nil,
           patron: Regex.t() | nil,
@@ -40,7 +43,7 @@ defmodule AnchoFijo.Reglas do
           prohibido_si: keyword() | map() | nil
         }
 
-  @claves [:por_defecto, :en, :rango, :patron, :requerido_si, :prohibido_si]
+  @claves [:por_defecto, :nulos, :en, :rango, :patron, :requerido_si, :prohibido_si]
 
   @doc false
   # Las opciones de `Campo.nuevo/1` que son reglas.

@@ -646,6 +646,13 @@ must be zeros or statuses the bank's response fills in; without it, a missing
 `opcional: true` field is written blank. It is validated with the layout, counts
 in the trailer sums and does not affect reading.
 
+And `:nulos` (nulls) is the list of texts the issuer uses for "no value" in
+that field: `nulos: ["99999999"]` in a due date, `["0001-01-01"]` in a date
+that never happened. They read as `nil` (without `:nulos`, the first is an
+invalid date and the second, worse, the year 1), and `nil` is written as the
+first one, unless the field has `:por_defecto`. A value that would be written
+exactly like a sentinel is a diagnostic, because it would read back as `nil`.
+
 An amount of `0000125000` with `precision: 2` reads as `{125000, 2}`: 125,000
 minimal units with scale 2, that is 1,250.00. There is never a float on the
 way. An amount that went through floating point stops reconciling with the
@@ -1309,6 +1316,7 @@ exactly as you type them; the English column is what they mean.
 | `tipo:` | type |
 | `opcional:` | optional |
 | `por_defecto:` | default: the value written when the record lacks the field |
+| `nulos:` | sentinels: the texts that mean "no value", read as `nil` |
 | `trim:` | trim side: `:ambos` both, `:izquierda` left, `:derecha` right, `false` |
 | `relleno:` | padding character |
 | `relleno_final:` | trailing padding: `:estricto` strict, `:tolerar` tolerate |

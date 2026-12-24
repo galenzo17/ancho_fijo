@@ -329,7 +329,8 @@ defmodule AnchoFijo.Documentacion do
   # precisión o la moneda de un decimal, el literal de una constante, el
   # carácter de un relleno, la validación de un RUT, el encoding propio.
   defp formato_de(%Campo{} = campo, idioma) do
-    (rasgos_numericos(campo, idioma) ++ rasgos_del_tipo(campo, idioma))
+    (rasgos_numericos(campo, idioma) ++
+       rasgos_del_tipo(campo, idioma) ++ rasgos_sin_valor(campo, idioma))
     |> Enum.filter(&is_binary/1)
     |> case do
       [] -> nil
@@ -356,11 +357,18 @@ defmodule AnchoFijo.Documentacion do
       campo.tipo == :relleno && "#{t(:relleno_de, idioma)} #{inspect(campo.relleno)}",
       campo.tipo == :rut && t(dv(campo.dv), idioma),
       campo.encoding && encoding(campo.encoding),
-      not is_nil(campo.reglas.por_defecto) &&
-        "#{t(:por_defecto, idioma)} #{inspect(campo.reglas.por_defecto)}",
       campo.transliterar && t(:transliterar, idioma),
       campo.tipo == :grupo && "#{campo.repetir} #{t(:repeticiones, idioma)}",
       campo.tipo == :variante && "#{t(:segun, idioma)} `#{campo.segun}`"
+    ]
+  end
+
+  # Qué dice el archivo cuando el dato falta, y qué se escribe entonces.
+  defp rasgos_sin_valor(%Campo{reglas: reglas}, idioma) do
+    [
+      not is_nil(reglas.nulos) &&
+        "#{t(:nulos, idioma)} #{Enum.map_join(reglas.nulos, ", ", &inspect/1)}",
+      not is_nil(reglas.por_defecto) && "#{t(:por_defecto, idioma)} #{inspect(reglas.por_defecto)}"
     ]
   end
 
@@ -435,6 +443,7 @@ defmodule AnchoFijo.Documentacion do
     punto: {"punto", "dot"},
     coma: {"coma", "comma"},
     por_defecto: {"por defecto", "default"},
+    nulos: {"sin valor si es", "no value when"},
     transliterar: {"sin tildes (ASCII)", "no accents (ASCII)"},
     signo_final: {"signo al final", "trailing sign"},
     literal: {"literal", "literal"},

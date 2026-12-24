@@ -214,3 +214,4 @@ Las que la convención tuvo que zanjar y no eran obvias:
 | [0065](0065-por-defecto.md) | Issue #136: un campo ausente solo podía salir en blanco, aunque el banco exija ceros | `por_defecto:` con un valor del tipo del campo, validado con el layout y contado en las sumas del trailer |
 | [0066](0066-roadmap.md) | Analizar el repo, buscar información actualizada y armar un roadmap | `ROADMAP.md` de la 0.6 a la 1.0, sin fechas, con criterio de término por versión y lo que no se va a hacer |
 | [0067](0067-sin-terminador.md) | Issue #137: `parsear/3` no leía lo que `escribir/3` escribe sin terminador | `terminador: :ninguno` en `parsear/3` y `stream/3`, cortando por bloques; `detectar/2` lo sugiere |
+| [0068](0068-nulos.md) | Issue #138: `99999999` y `0001-01-01` no eran "sin valor" | `nulos:` en el campo: se leen como `nil`, `nil` se escribe como el primero y un valor que choca es un diagnóstico |
